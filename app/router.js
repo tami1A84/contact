@@ -1,4 +1,4 @@
-// #/ で始まるハッシュの経路。深さで進む・戻るの向きを決める。
+// #/ で始まるハッシュの経路。画面の深さは、戻る先が親かどうかを決めるために使う（向きは history.js が決める）。
 const DEPTH = { root: 0, welcome: 0, lists: 0, contacts: 1, list: 1, notFound: 1, card: 2, me: 2, keys: 3 };
 
 function safeDecode(part) {
@@ -34,4 +34,10 @@ export function directionBetween(from, to) {
   if (b > a) return 'forward';
   if (b < a) return 'back';
   return 'none';
+}
+
+// 一つ前の場所（from）が、今の場所（hash）より浅いか。戻るボタンは、そのときだけ履歴を戻る
+export function isShallowerThan(from, hash) {
+  if (!from) return false;
+  return directionBetween(parseRoute(from), parseRoute(hash)) === 'forward';
 }

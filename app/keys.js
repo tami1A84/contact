@@ -6,6 +6,7 @@ import * as passkey from './passkey.js';
 import { nsecFromHex } from './bech32.js';
 import { parseSecret } from './secret.js';
 import { syncAccount } from './sync.js';
+import { replaceHash } from './history.js';
 
 export const TEXT = {
   format: '秘密鍵の形ではありません。nsec で始まる文字、または64文字の16進数を貼り付けてください',
@@ -44,7 +45,8 @@ document.addEventListener('visibilitychange', () => {
 function leaveAccount() {
   revealed = null;
   setState({ me: null, contacts: [], people: [], lists: [], sync: { status: 'idle' }, keys: CLOSED });
-  location.hash = '#/welcome';
+  // 履歴は増やさない（終わった画面へ、左スワイプで戻らないように）
+  replaceHash('#/welcome', 'none');
 }
 
 function describe(error) {
@@ -135,7 +137,8 @@ export function completeImport() {
   passkey.useAccount(pending);
   setState({ me: { pubkey: pending.pubkey, name: '' }, keys: CLOSED });
   syncAccount();
-  location.hash = '#/lists';
+  // 履歴は増やさない（取り込みの画面へ、左スワイプで戻らないように）
+  replaceHash('#/lists', 'none');
 }
 
 // 今のアカウントのバックアップを保存する（取り込んだ鍵・wrap で包んだ鍵）
