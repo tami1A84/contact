@@ -1,7 +1,7 @@
 // 画面の履歴。戻る（ボタンと、左端からのスワイプ）が同じ履歴を戻るように、項目に印を付ける。
 // 印は history.state に入れる：{ i: 順番, from: 来た元の場所（#/…）か null }。
 // 戻るボタンは、一つ前が今より浅い画面なら履歴を戻る。そうでなければ、今の項目を親の画面に置き換える（履歴は増やさない）。
-// 画面の向き（押し出す・戻す）は、履歴の順番で決める。
+// 画面の向き（押し出す・戻す）は、履歴の順番で決める。左スワイプの戻りは、ブラウザの動きに任せ、こちらは重ねない。
 import { isShallowerThan } from './router.js';
 
 const TURN_MS = 1000;
@@ -19,8 +19,10 @@ export function startHistory() {
   history.replaceState({ i: index, from: state?.from ?? null }, '');
 }
 
-// hashchange のたびに呼ぶ。新しい項目には印を付け、画面の向き（'back' | 'forward' | 'none'）を返す
+// hashchange のたびに呼ぶ。新しい項目には印を付け、画面の向き（'back' | 'forward' | 'none'）と、
+// 画面の切り替えに動きを重ねるか（animate）を返す。ブラウザの戻る（左スワイプを含む）は、ブラウザが動きを描くので重ねない。
 export function settle() {
+  const ours = turning; // 戻るボタンで動かしたときだけ true
   turning = false;
   clearTimeout(turnTimer);
   const left = here;
@@ -30,19 +32,19 @@ export function settle() {
     replacing = null;
     index = i;
     history.replaceState({ i, from }, '');
-    return direction;
+    return { direction, animate: true };
   }
   const state = history.state;
   if (typeof state?.i === 'number') {
     // 履歴を戻った・進んだ。印はそのまま
     const direction = state.i < index ? 'back' : state.i > index ? 'forward' : 'none';
     index = state.i;
-    return direction;
+    return { direction, animate: ours };
   }
   // リンクや location.hash で新しく作られた項目。来た元の場所を覚える
   index += 1;
   history.replaceState({ i: index, from: left || null }, '');
-  return 'forward';
+  return { direction: 'forward', animate: true };
 }
 
 // 戻るボタン。一つ前が今より浅い画面なら、その履歴を戻る。そうでなければ、親の画面に置き換える

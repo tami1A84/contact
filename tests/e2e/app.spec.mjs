@@ -262,6 +262,18 @@ test('リレー一覧の署名は、ブラウザでも同じように確かめ�
 
 // 戻るボタンと、左端からのスワイプ（ブラウザの履歴を戻る）は、同じ履歴を使う
 test.describe('戻る（ボタンと左端からのスワイプ）は、同じ履歴を戻る', () => {
+  // 画面の切り替え（View Transitions）を始めた回数を数える。ブラウザの戻る（左スワイプ）では増えない
+  const countTransitions = (page) =>
+    page.evaluate(() => {
+      window.__transitions = 0;
+      const original = document.startViewTransition.bind(document);
+      document.startViewTransition = (update) => {
+        window.__transitions += 1;
+        return original(update);
+      };
+    });
+  const transitions = (page) => page.evaluate(() => window.__transitions);
+
   test('マイカードの戻るは連絡先の一覧へ戻り、履歴を増やさない。そのあとの左スワイプは一つ前（リスト）へ戻る', async ({ page }) => {
     await open(page, '#/lists');
     await page.locator('a.cell', { hasText: 'すべての連絡先' }).click();
@@ -269,15 +281,37 @@ test.describe('戻る（ボタンと左端からのスワイプ）は、同じ�
     await page.locator('.row--mycard').click();
     await expect(page).toHaveURL(/#\/me$/);
 
+    await countTransitions(page);
     const before = await page.evaluate(() => history.length);
     await page.getByRole('link', { name: '戻る', exact: true }).click();
     await expect(page).toHaveURL(/#\/contacts$/);
     await expect(page.getByRole('heading', { name: '連絡先', level: 1 })).toBeVisible();
     expect(await page.evaluate(() => history.length)).toBe(before);
+    expect(await transitions(page)).toBe(1);
 
     await page.goBack();
     await expect(page).toHaveURL(/#\/lists$/);
-    await expect(page.locator('html')).toHaveAttribute('data-nav', 'back');
+    expect(await transitions(page)).toBe(1);
+  });
+
+  test('左スワイプ（ブラウザの戻る）は、戻った先の画面をその場で出し、切り替えの動きを重ねない', async ({ page }) => {
+    await open(page, '#/lists');
+    await page.locator('a.cell', { hasText: 'すべての連絡先' }).click();
+    await page.locator('.row--mycard').click();
+    await expect(page).toHaveURL(/#\/me$/);
+    await countTransitions(page);
+    // 戻る操作の通知は、アプリの処理のあとに受ける。そのときには、もう戻った先の画面になっている
+    await page.evaluate(() => {
+      window.__headingOnBack = null;
+      window.addEventListener('hashchange', () => {
+        window.__headingOnBack = document.querySelector('h1')?.textContent ?? null;
+      });
+    });
+    await page.goBack();
+    await expect(page).toHaveURL(/#\/contacts$/);
+    await expect(page.getByRole('heading', { name: '連絡先', level: 1 })).toBeVisible();
+    expect(await page.evaluate(() => window.__headingOnBack)).toBe('連絡先');
+    expect(await transitions(page)).toBe(0);
   });
 
   test('鍵とセキュリティの戻るは、マイカードへ戻り、履歴を増やさない', async ({ page }) => {
@@ -317,11 +351,13 @@ test.describe('戻る（ボタンと左端からのスワイプ）は、同じ�
     await open(page, '#/lists');
     await page.locator('a.cell', { hasText: 'すべての連絡先' }).click();
     await expect(page).toHaveURL(/#\/contacts$/);
+    await countTransitions(page);
     await page.getByRole('link', { name: 'リスト', exact: true }).click();
     await expect(page).toHaveURL(/#\/lists$/);
+    expect(await transitions(page)).toBe(1);
     await page.goBack();
     await expect(page).not.toHaveURL(/#\/contacts$/);
-    await expect(page.locator('html')).toHaveAttribute('data-nav', 'back');
+    expect(await transitions(page)).toBe(1);
   });
 
   test('リストから開いた人の戻るは、そのリストへ戻る', async ({ page }) => {
