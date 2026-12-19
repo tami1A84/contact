@@ -465,6 +465,7 @@ a.cell:active { background: var(--surface-pressed); }
 .sheet__row:active { background: var(--surface-pressed); }
 .sheet__name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sheet__name--id { font: var(--text-mono); color: var(--label-secondary); }
+.sheet__state { font: var(--text-body); color: var(--label-secondary); white-space: nowrap; }
 .sheet__actions { display: flex; flex-direction: column; gap: var(--gap-md); }
 @media (prefers-reduced-motion: no-preference) {
   @keyframes sheet-up { from { transform: translateY(100%); } }
@@ -498,6 +499,8 @@ button.cell:active { background: var(--surface-pressed); }
 .cell--destructive .cell__title { color: var(--destructive); }
 a.field { text-decoration: none; color: inherit; }
 .button--destructive { color: var(--destructive); }
+/* 写真の上のカード（下の「連絡先から削除」）は、背景が写真なので、文字は on-media の白（ガイド：写真の上の文字は白） */
+.card .button--destructive { color: var(--label-on-media); }
 .keys-input { display: block; box-sizing: border-box; width: 100%; min-height: var(--hit-min); margin: 0 0 var(--gap-md); padding: var(--gap-sm) var(--gap-md); border: 0; border-radius: var(--radius-surface); background: var(--bg-grouped); color: var(--label); font: var(--text-body); }
 .keys-list { display: flex; flex-direction: column; }
 .keys-note { font: var(--text-body); color: var(--label-secondary); margin: 0; padding: var(--gap-md) var(--inset-page); }

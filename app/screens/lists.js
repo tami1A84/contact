@@ -1,11 +1,9 @@
-// リスト画面（連絡先の親の階層）。公開リストと「自分だけ」を分けて出す（pattern.lists）
+// リスト画面（連絡先の親の階層）。公開リストだけを出す。「自分だけ」（暗号化されたリスト）は表示しない（オーナーの指示）。
 import { el, icon } from '../dom.js';
 import { glassCapsule, nav, syncNote } from '../components.js';
+import { openNewList } from '../write-actions.js';
 
-const GROUPS = [
-  { key: 'public', title: '公開リスト', isPrivate: false },
-  { key: 'private', title: '自分だけ', isPrivate: true },
-];
+const GROUPS = [{ key: 'public', title: '公開リスト' }];
 const OPEN_KEY_PREFIX = 'contacts.group-open.';
 
 function readOpen(key) {
@@ -58,7 +56,7 @@ export function listsScreen(state) {
       nav({
         start: glassCapsule({ text: '編集' }),
         title: 'リスト',
-        end: glassCapsule({ text: 'リストを追加' }),
+        end: glassCapsule({ text: 'リストを追加', onClick: () => openNewList() }),
       }),
       el(
         'main',
@@ -72,7 +70,7 @@ export function listsScreen(state) {
           icon('chevron', 'icon--chevron'),
         ),
         syncNote(state.sync),
-        ...GROUPS.map((group) => groupNode(group, state.lists.filter((l) => l.isPrivate === group.isPrivate))),
+        ...GROUPS.map((group) => groupNode(group, state.lists.filter((l) => !l.isPrivate))),
       ),
     ],
   };

@@ -76,3 +76,11 @@ test('リスト・連絡先が無い新しい人は、自分の公開鍵だけ�
   const result = await loadAccount(OWNER.pubkey, { relays: ROUTE, query: async () => ({ events: [], reached: 1 }) });
   assert.deepEqual(result, { ok: true, source: 'indexer', me: { pubkey: OWNER.pubkey }, contacts: [], people: [], lists: [] });
 });
+
+test('自分の情報は、読み先と書き先の両方から読む（書いたものは書き先にだけ届くことがあるため）', async () => {
+  const split = async () => ({ source: 'indexer', read: ['wss://r.example.test/'], write: ['wss://w.example.test/'] });
+  const { query, calls } = fakeRelay([signed(OWNER.sk, { kind: 3, tags: [['p', FRIEND.pubkey]] })]);
+  const result = await loadAccount(OWNER.pubkey, { relays: split, query });
+  assert.deepEqual(result.contacts, [{ pubkey: FRIEND.pubkey }]);
+  assert.deepEqual(calls[0].relays, ['wss://r.example.test/', 'wss://w.example.test/']);
+});

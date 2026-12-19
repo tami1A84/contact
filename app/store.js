@@ -2,6 +2,7 @@
 // people は連絡先とリストの中の人（連絡先でない人も入る）。
 // keys は鍵とセキュリティの状態（開いているシート、処理中、取り込んだ鍵のバックアップ待ち）。
 // signin は初回の画面の状態：対応の確認、処理中、選ぶシートの中身、通知（flow.passkey-signin）。
+// write は連絡先とリストの書き込みの状態：開いているシート、送信中の相手、理由、人数の確認（flow.contacts-write）。
 const listeners = new Set();
 let state = Object.freeze({
   me: null,
@@ -11,6 +12,7 @@ let state = Object.freeze({
   signin: Object.freeze({ support: 'checking', busy: false, notice: '', choice: null }),
   sync: Object.freeze({ status: 'idle' }),
   keys: Object.freeze({ sheet: null, busy: false, notice: '', pending: null, saved: false }),
+  write: Object.freeze({ sheet: null, pubkey: null, pending: null, notice: '', shrink: null }),
 });
 
 export function getState() {

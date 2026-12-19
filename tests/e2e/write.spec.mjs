@@ -1,0 +1,264 @@
+// 書き込み（flow.contacts-write）：連絡先の追加・削除、リストの作成と入れ替え。
+// パスキーは Chromium の仮想の認証器（Face ID の代わり）。リレーは stateful な代わりで、送られた EVENT の署名を確かめてから保存する。
+// インデクサー（directory.yabu.me）には、EVENT を送らないことも確かめる（オーナーの指定）。
+import { writeFile } from 'node:fs/promises';
+import { expect, test } from '@playwright/test';
+import { startAccount, trackErrors, useAuthenticator } from '../support/passkey-helpers.mjs';
+import { savedEvents, statefulRelay, stubRelays } from '../support/relay-mock.mjs';
+import { keyFromSeed } from '../support/signing.mjs';
+
+const ALICE = keyFromSeed(0x61).pubkey;
+const INDEXER = 'directory.yabu.me';
+const FALLBACK = 'yabu.me';
+const OWN = 'own.example.test'; // ご自身の書き込み用リレー（ご自身の kind:10002 の write に入れる）
+const PUBLIC_NOTICE = '連絡先は公開されます';
+const REFUSED = 'どのリレーも受け付けませんでした。少し待ってから、もう一度お試しください';
+const NO_READ = 'リレーから最新を読めなかったので、書き込みませんでした。少し待ってから、もう一度お試しください';
+
+// リレーを立ててから、パスキーでアカウントを作る（この後の書き込みは、このアカウントの署名）
+async function start(
+  page,
+  context,
+  { yabu = statefulRelay(), indexer = statefulRelay(), yabuHandler = null, own = null } = {},
+) {
+  const errors = trackErrors(page);
+  const relays = { [INDEXER]: indexer.handler, [FALLBACK]: yabuHandler ?? yabu.handler };
+  if (own) relays[OWN] = own.handler;
+  await stubRelays(page, relays);
+  await useAuthenticator(context, page);
+  const me = await startAccount(page);
+  return { errors, yabu, indexer, own, me };
+}
+
+// 連絡先の一覧の下の「連絡先に追加」（dock）を開く
+async function openDockAdd(page) {
+  await page.locator('footer.dock').getByRole('button', { name: '連絡先に追加' }).click();
+  return page.getByRole('dialog');
+}
+
+async function addByKey(page, key) {
+  await page.goto('/#/contacts');
+  const dialog = await openDockAdd(page);
+  await dialog.getByRole('textbox', { name: 'Nostr ID または公開鍵' }).fill(key);
+  await dialog.getByRole('button', { name: '追加', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+}
+
+test('最初の連絡先：「連絡先は公開されます」を伝え、署名した kind:3 を読み先に送る。インデクサーには送らない', async ({
+  page,
+  context,
+}) => {
+  const { errors, yabu, indexer, me } = await start(page, context);
+  await page.goto('/#/contacts');
+  await page.locator('section.empty').getByRole('button', { name: '連絡先に追加' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: '連絡先に追加' })).toBeVisible();
+  await expect(dialog).toContainText(PUBLIC_NOTICE);
+  await dialog.getByRole('textbox', { name: 'Nostr ID または公開鍵' }).fill(ALICE);
+  await dialog.getByRole('button', { name: '追加', exact: true }).click();
+
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('a[href^="#/p/"]')).toHaveCount(1);
+  const [contacts] = savedEvents(yabu, { kind: 3, pubkey: me.pubkey });
+  expect(contacts.tags).toEqual([['p', ALICE]]);
+  expect(contacts.content).toBe('');
+  expect(indexer.messages).not.toContain('EVENT');
+  expect(errors).toEqual([]);
+});
+
+test('最後の1人を外すときは、人数（1人から0人）を出して確認してから送る', async ({ page, context }, testInfo) => {
+  const { errors, yabu, me } = await start(page, context);
+  await addByKey(page, ALICE);
+  await page.locator('a[href^="#/p/"]').click();
+  // 連絡先に入っている人のカード：下に「連絡先から削除」。写真の上なので、文字は白（on-media）
+  await expect(page.getByRole('button', { name: '連絡先から削除' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '連絡先から削除' })).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await page.screenshot({ path: testInfo.outputPath('write-card-contact.png'), fullPage: true });
+
+  await page.getByRole('button', { name: 'その他' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '連絡先から削除' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: '連絡先から削除しますか' })).toBeVisible();
+  await dialog.getByRole('button', { name: '連絡先から削除', exact: true }).click();
+
+  // 数字を出して止まる。この時点では、まだ何も送っていない
+  await expect(dialog).toContainText('連絡先が1人から0人になります。');
+  await page.screenshot({ path: testInfo.outputPath('write-shrink-confirm.png') });
+  expect(savedEvents(yabu, { kind: 3, pubkey: me.pubkey })[0].tags).toEqual([['p', ALICE]]);
+
+  await dialog.getByRole('button', { name: '減らして削除' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // 外した人のカードは開けないので、一覧へ戻る（空の案内に戻る）
+  await expect(page).toHaveURL(/#\/contacts$/);
+  await expect(page.locator('section.empty').getByRole('button', { name: '連絡先に追加' })).toBeVisible();
+  expect(savedEvents(yabu, { kind: 3, pubkey: me.pubkey })[0].tags).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('リストを作り、カードの「…」からリストに入れる。最後の1人を外すときも、人数を出して確認する', async ({
+  page,
+  context,
+}, testInfo) => {
+  const { errors, yabu, me } = await start(page, context);
+
+  await page.goto('/#/lists');
+  await page.getByRole('button', { name: 'リストを追加' }).click();
+  const newList = page.getByRole('dialog');
+  await newList.getByRole('textbox', { name: 'リスト名' }).fill('家族');
+  await newList.getByRole('button', { name: '作る', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /家族/ })).toContainText('0');
+
+  const [created] = savedEvents(yabu, { kind: 30000, pubkey: me.pubkey });
+  const d = created.tags.find((tag) => tag[0] === 'd')[1];
+  expect(d).toMatch(/^l-[0-9a-f]{24}$/);
+  expect(created.tags).toEqual([
+    ['d', d],
+    ['title', '家族'],
+  ]);
+  expect(created.content).toBe('');
+
+  // 連絡先に入れてから、カードの「…」でリストに入れる
+  await addByKey(page, ALICE);
+  await page.locator('a[href^="#/p/"]').click();
+  await page.getByRole('button', { name: 'その他' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'リストに追加' }).click();
+  const lists = page.getByRole('dialog');
+  await expect(lists.getByRole('heading', { name: 'リストに追加' })).toBeVisible();
+  const row = lists.getByRole('button', { name: /家族/ });
+  await expect(row).toHaveAttribute('aria-pressed', 'false');
+  await row.click();
+  await expect(row).toHaveAttribute('aria-pressed', 'true');
+  await expect(row).toContainText('入っています');
+  await page.screenshot({ path: testInfo.outputPath('write-list-added.png') });
+
+  // 画面は先に変わるので、リレーに届いたかは、読み直して確かめる（poll）
+  const listTags = () => savedEvents(yabu, { kind: 30000, pubkey: me.pubkey })[0]?.tags ?? [];
+  await expect.poll(listTags).toEqual([
+    ['d', d],
+    ['title', '家族'],
+    ['p', ALICE],
+  ]);
+
+  // 最後の1人を外す：人数を出し、「減らして送る」を押すまで送らない
+  await row.click();
+  await expect(lists).toContainText('リスト「家族」の人が1人から0人になります。');
+  await page.screenshot({ path: testInfo.outputPath('write-list-shrink-confirm.png') });
+  expect(listTags()).toHaveLength(3);
+  await lists.getByRole('button', { name: '減らして送る' }).click();
+  await expect(row).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(listTags).toEqual([
+    ['d', d],
+    ['title', '家族'],
+  ]);
+  expect(errors).toEqual([]);
+});
+
+test('リレーが受け付けないときは、画面の変更を元に戻し、理由を出す。受け付けられたら、そのまま追加できる', async ({
+  page,
+  context,
+}, testInfo) => {
+  const yabu = statefulRelay();
+  const { errors, me } = await start(page, context, { yabu });
+  yabu.accept = false;
+
+  await page.goto('/#/contacts');
+  const first = await openDockAdd(page);
+  await expect(first).toContainText(PUBLIC_NOTICE);
+  await first.getByRole('textbox', { name: 'Nostr ID または公開鍵' }).fill(ALICE);
+  await first.getByRole('button', { name: '追加', exact: true }).click();
+  await expect(first).toContainText(REFUSED);
+  await page.screenshot({ path: testInfo.outputPath('write-refused.png') });
+  await first.getByRole('button', { name: 'やめる' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('a[href^="#/p/"]')).toHaveCount(0);
+  expect(savedEvents(yabu, { kind: 3, pubkey: me.pubkey })).toEqual([]);
+
+  // 受け付けられたら、そのまま追加できる。成功したあとは「公開されます」を出さない
+  yabu.accept = true;
+  const second = await openDockAdd(page);
+  await expect(second).toContainText(PUBLIC_NOTICE);
+  await second.getByRole('textbox', { name: 'Nostr ID または公開鍵' }).fill(ALICE);
+  await second.getByRole('button', { name: '追加', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('a[href^="#/p/"]')).toHaveCount(1);
+
+  const third = await openDockAdd(page);
+  await expect(third.getByRole('heading', { name: '連絡先に追加' })).toBeVisible();
+  await expect(third).not.toContainText(PUBLIC_NOTICE);
+  await third.getByRole('button', { name: 'やめる' }).click();
+  expect(errors).toEqual([]);
+});
+
+test('最新を読めなかったときは、書き込まずに、その旨を出す', async ({ page, context }) => {
+  const indexer = statefulRelay();
+  const errors = trackErrors(page);
+  await stubRelays(page, { [INDEXER]: indexer.handler, [FALLBACK]: (ws) => ws.close() });
+  await useAuthenticator(context, page);
+  const me = await startAccount(page);
+  expect(me.pubkey).toMatch(/^[0-9a-f]{64}$/);
+
+  await page.goto('/#/contacts');
+  const dialog = await openDockAdd(page);
+  await dialog.getByRole('textbox', { name: 'Nostr ID または公開鍵' }).fill(ALICE);
+  await dialog.getByRole('button', { name: '追加', exact: true }).click();
+  await expect(dialog).toContainText(NO_READ);
+  await expect(page.locator('a[href^="#/p/"]')).toHaveCount(0);
+  expect(indexer.messages).not.toContain('EVENT');
+  expect(errors).toEqual([]);
+});
+
+test('ご自身の書き込み用リレー（kind:10002 の write）と yabu.me に送る。インデクサーには送らない', async ({
+  page,
+  context,
+}, testInfo) => {
+  const own = statefulRelay();
+  const { errors, yabu, indexer, me } = await start(page, context, { own });
+
+  // ご自身のリレー一覧（kind:10002、write は OWN だけ）をインデクサーに置く。署名は、このアカウントの鍵で行う
+  const relayList = await page.evaluate(
+    async (template) => {
+      const passkey = await import('/app/passkey.js');
+      return passkey.signWithCurrentKey(template);
+    },
+    { kind: 10002, created_at: Math.floor(Date.now() / 1000), tags: [['r', `wss://${OWN}/`, 'write']], content: '' },
+  );
+  expect(relayList.pubkey).toBe(me.pubkey);
+  indexer.store.set(`${me.pubkey}:10002`, relayList);
+
+  await addByKey(page, ALICE);
+
+  // 送った先：ご自身のリレーと yabu.me に1件ずつ（同じイベント）。インデクサーには EVENT が届いていない
+  await expect.poll(() => savedEvents(own, { kind: 3, pubkey: me.pubkey })[0]?.tags ?? []).toEqual([['p', ALICE]]);
+  expect(own.published).toHaveLength(1);
+  expect(yabu.published).toHaveLength(1);
+  expect(yabu.published[0].id).toBe(own.published[0].id);
+  expect(indexer.published).toEqual([]);
+  expect(indexer.messages).not.toContain('EVENT');
+
+  // 読み直しても残る（自分の情報は、書いた先のご自身のリレーからも読む）
+  await page.reload();
+  const npub = await page.evaluate(async (key) => (await import('/app/format.js')).npubOf(key), ALICE);
+  await expect(page.locator(`a[href="#/p/${npub}"]`)).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('write-own-relay-added.png') });
+
+  const summary = (event) => ({ id: event.id, kind: event.kind, pubkey: event.pubkey, tags: event.tags });
+  await writeFile(
+    testInfo.outputPath('destinations.json'),
+    JSON.stringify(
+      {
+        owner_write_relays: [`wss://${OWN}/`],
+        relay_list_event_id: relayList.id,
+        published_to: {
+          [`wss://${OWN}/`]: own.published.map(summary),
+          'wss://yabu.me/': yabu.published.map(summary),
+          'wss://directory.yabu.me/': indexer.published.map(summary),
+        },
+        stored_on_owner_relay: savedEvents(own, { kind: 3, pubkey: me.pubkey }).map(summary),
+      },
+      null,
+      2,
+    ),
+  );
+  expect(errors).toEqual([]);
+});

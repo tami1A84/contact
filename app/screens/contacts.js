@@ -3,6 +3,7 @@ import { el, icon } from '../dom.js';
 import { avatar, glassCircle, homeScreenNotice, nav, syncNote } from '../components.js';
 import { compareNames, cleanLine, displayName, npubOf, SECTION_ORDER, sectionKeyOf } from '../format.js';
 import { knownPeople } from '../store.js';
+import { openAdd } from '../write-actions.js';
 
 const SECTION_THRESHOLD = 20;
 
@@ -108,7 +109,7 @@ function emptyAdd() {
     'section',
     { class: 'empty' },
     el('p', { class: 'empty__text', text: 'Nostrでつながっている人をここに集めましょう' }),
-    el('button', { class: 'button button--primary', type: 'button' }, '連絡先に追加'),
+    el('button', { class: 'button button--primary', type: 'button', onclick: () => openAdd() }, '連絡先に追加'),
   );
 }
 
@@ -119,12 +120,8 @@ function tail(list, query) {
   return notice ? [notice] : [];
 }
 
-const PRIVATE_LIST_NOTE = 'このリストは暗号化されているため、中身はまだ表示できません';
-
 function contentFor(state, people, query, list) {
   const q = query.trim().toLowerCase();
-  // 「自分だけ」の中身は暗号化されていて、開くまで読まない
-  if (list?.isPrivate) return [emptyNote(PRIVATE_LIST_NOTE)];
   const note = list ? null : syncNote(state.sync);
   const head = state.me && !list && !q ? [myRow(state.me)] : [];
   if (people.length === 0) {
@@ -172,7 +169,7 @@ export function contactsScreen(state, { list = null } = {}) {
         'footer',
         { class: 'dock' },
         el('label', { class: 'glass search' }, icon('search'), search),
-        glassCircle({ icon: 'plus', label: '連絡先に追加' }),
+        glassCircle({ icon: 'plus', label: '連絡先に追加', onClick: () => openAdd() }),
       ),
     ],
   };

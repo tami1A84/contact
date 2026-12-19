@@ -13,7 +13,13 @@ const PROFILE_BATCH = 100; // 1回の問い合わせで、作者として並べ�
 export async function loadAccount(pubkey, { relays = relaysFor, query = queryRelays, timeoutMs } = {}) {
   if (!isHex64(pubkey)) return { ok: false };
   const route = await relays(pubkey);
-  const own = await query(route.read, [{ kinds: [0, 3, LIST_KIND], authors: [pubkey], limit: OWN_LIMIT }], { timeoutMs });
+  // 自分の情報（0・3・30000）は、読み先と書き先の両方から読む。書いたものは書き先にだけ届くため（2026-12-19）
+  const ownRelays = [...new Set([...route.read, ...route.write])];
+  const own = await query(
+    ownRelays,
+    [{ kinds: [0, 3, LIST_KIND], authors: [pubkey], limit: OWN_LIMIT }],
+    { timeoutMs },
+  );
   if (own.reached === 0) return { ok: false, source: route.source };
 
   const ownEvents = own.events.filter((event) => event.pubkey === pubkey);
