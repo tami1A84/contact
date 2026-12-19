@@ -14,7 +14,6 @@ export const TEXT = {
   importFailed: '取り込めませんでした。もう一度お試しください',
   cancelled: 'パスキーの確認が取り消されました',
   unsupported: 'このiPhoneでは使えません。iOS 18以降が必要です',
-  createOnlyHere: 'パスキーは、本番のアドレスでだけ作れます',
   exportFailed: '表示できませんでした。もう一度お試しください',
   copied: 'コピーしました',
   copyFailed: 'コピーできませんでした。文字を長押しして選んでください',
@@ -51,7 +50,6 @@ function leaveAccount() {
 
 function describe(error) {
   if (String(error?.message ?? '').includes('PRF secret not available')) return TEXT.unsupported;
-  if (error?.message === passkey.NOT_HERE) return TEXT.createOnlyHere;
   if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') return TEXT.cancelled;
   return TEXT.importFailed;
 }
@@ -101,10 +99,8 @@ export function logoutNow() {
 // 貼り付けられた秘密鍵を、新しいパスキーで包む。完了は、バックアップを保存してから
 export function importSecret(text) {
   if (getState().keys.busy) return;
-  if (!passkey.canCreateHere()) {
-    patchKeys({ notice: TEXT.createOnlyHere });
-    return;
-  }
+  // 作れない場所では、何も出さずに止める（パスキーは作らない）
+  if (!passkey.canCreateHere()) return;
   const secret = parseSecret(text);
   if (!secret) {
     patchKeys({ notice: TEXT.format });

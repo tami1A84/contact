@@ -1,7 +1,9 @@
-// 初回の画面：アプリ名、主ボタン「パスキーで始める」、テキストボタン「パスキーでログイン」だけ（flow.passkey-signin）
+// 初回の画面：アプリ名、主ボタン「パスキーで始める」、テキストボタン「パスキーでログイン」「既存のキーではじめる」（flow.passkey-signin）。
+// 「既存のキーではじめる」は、鍵とセキュリティと同じ取り込みのシートを開く（オーナーの依頼、2026-12-19）
 import { el, icon } from '../dom.js';
 import { avatar, sheet } from '../components.js';
 import { cleanLine, displayName } from '../format.js';
+import { backupSheet, importSheet } from './keys.js';
 import {
   TEXT,
   askToOpen,
@@ -10,6 +12,7 @@ import {
   openUnknown,
   restoreFromBackup,
   signInWithPasskey,
+  startWithExistingKey,
   startWithNewPasskey,
 } from '../signin.js';
 
@@ -82,14 +85,21 @@ function unknownSheet(choice, busy, notice) {
   );
 }
 
+// 既存のキーではじめるときの取り込みのシート。バックアップを保存するまで「完了」は押せない（鍵とセキュリティと同じ）
+function keySheet(keys) {
+  if (keys.sheet === 'import') return importSheet(keys);
+  if (keys.sheet === 'backup' && keys.pending) return backupSheet(keys);
+  return null;
+}
+
 export function welcomeScreen(state) {
-  const { signin } = state;
+  const { signin, keys } = state;
   const unavailable = UNAVAILABLE[signin.support];
   const sheetNode = signin.choice
     ? signin.choice.kind === 'ambiguous'
       ? ambiguousSheet(signin.choice, signin.busy)
       : unknownSheet(signin.choice, signin.busy, signin.notice)
-    : null;
+    : keySheet(keys);
   return {
     bodyClass: 'screen screen--plain',
     nodes: [
@@ -115,6 +125,13 @@ export function welcomeScreen(state) {
                 disabled: signin.busy,
                 onclick: signInWithPasskey,
                 text: 'パスキーでログイン',
+              }),
+              el('button', {
+                class: 'button button--text',
+                type: 'button',
+                disabled: signin.busy,
+                onclick: startWithExistingKey,
+                text: '既存のキーではじめる',
               }),
               !sheetNode && signin.notice ? el('p', { class: 'welcome__notice', role: 'status', text: signin.notice }) : null,
             ),
