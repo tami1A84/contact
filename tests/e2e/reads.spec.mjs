@@ -7,7 +7,7 @@ import { keyFromSeed, signed } from '../support/signing.mjs';
 const OWNER = keyFromSeed(0x33);
 const FRIEND = keyFromSeed(0x44); // 連絡先
 const MEMBER = keyFromSeed(0x55); // リストの中にいるが、連絡先ではない人
-const PRIVATE_NOTE = 'この「自分だけ」のリストの中身は、まだ表示できません';
+const PRIVATE_NOTE = 'このリストは暗号化されているため、中身はまだ表示できません';
 const LOADING = 'リレーから読んでいます…';
 const FAILED = 'リレーから読めませんでした。少し待ってから、開き直してください。';
 const INDEXER = 'directory.yabu.me';

@@ -28,10 +28,10 @@ function importSheet({ busy, notice }) {
   });
   return sheet(
     { labelledBy: 'sheet-title', oncancel: keys.closeSheet },
-    el('h2', { id: 'sheet-title', class: 'sheet__title', text: '既存の鍵を取り込む' }),
+    el('h2', { id: 'sheet-title', class: 'sheet__title', text: '秘密鍵を取り込む' }),
     el('p', {
       class: 'sheet__text',
-      text: '持っている秘密鍵（nsec で始まる文字、または64文字の16進数）を貼り付けてください。新しいパスキーで包んで、この端末に保存します。',
+      text: 'nsec で始まる秘密鍵か、64文字の16進数を貼り付けてください。新しいパスキーで暗号化して、この端末に保存します。',
     }),
     input,
     notice ? el('p', { class: 'sheet__notice', role: 'status', text: notice }) : null,
@@ -60,11 +60,11 @@ function backupSheet({ saved, notice }) {
     el('h2', { id: 'sheet-title', class: 'sheet__title', text: 'バックアップを保存' }),
     el('p', {
       class: 'sheet__text',
-      text: 'この鍵は、新しいパスキーで包む準備ができています。機種変更や、この端末の情報が消えたときに使うので、バックアップのファイルを保存してください。',
+      text: '機種変更のときや、この端末の情報が消えたときに、この鍵を戻すためのファイルです。保存してください。',
     }),
     el('p', {
       class: 'sheet__text',
-      text: saved ? '保存しました。「完了」で、この鍵のアカウントに入ります。' : 'ファイルを保存するまで、完了にはなりません。',
+      text: saved ? '保存しました。「完了」で、この鍵のアカウントに入ります。' : 'ファイルを保存すると、「完了」を押せます。',
     }),
     notice ? el('p', { class: 'sheet__notice', role: 'status', text: notice }) : null,
     el(
@@ -113,7 +113,7 @@ export function keysScreen(state) {
   if (open === 'backup' && pending) sheetNode = backupSheet({ saved, notice });
   if (open === 'delete') sheetNode = deleteSheet(keyInfo);
 
-  const rows = [row('既存の鍵を取り込む', keys.openImport)];
+  const rows = [row('秘密鍵を取り込む', keys.openImport)];
   if (keyInfo?.wrapped) rows.push(row('バックアップを保存', keys.saveAccountBackup));
   if (keyInfo) {
     rows.push(row('この端末からログアウト', keys.logoutNow));
@@ -128,7 +128,7 @@ export function keysScreen(state) {
         { class: 'page-grouped column' },
         copyField('公開鍵（16進）', state.me.pubkey, state.me.pubkey),
         el('section', { class: 'keys-list' }, ...rows),
-        el('p', { class: 'keys-note', text: '秘密鍵は、この端末の外に出ません。取り込んだ鍵は、新しいパスキーで包んでこの端末に保存します。' }),
+        el('p', { class: 'keys-note', text: '秘密鍵は、この端末の外に送りません。取り込んだ鍵は、パスキーで暗号化してこの端末に保存します。' }),
       ),
       sheetNode,
     ].filter(Boolean),

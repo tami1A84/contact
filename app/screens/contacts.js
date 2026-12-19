@@ -119,7 +119,7 @@ function tail(list, query) {
   return notice ? [notice] : [];
 }
 
-const PRIVATE_LIST_NOTE = 'この「自分だけ」のリストの中身は、まだ表示できません';
+const PRIVATE_LIST_NOTE = 'このリストは暗号化されているため、中身はまだ表示できません';
 
 function contentFor(state, people, query, list) {
   const q = query.trim().toLowerCase();
