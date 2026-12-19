@@ -14,7 +14,8 @@ function row(title, onclick, destructive = false) {
   );
 }
 
-function importSheet({ busy, notice }) {
+// 取り込みのシートとバックアップのシートは、初回の画面（既存のキーではじめる）からも使う
+export function importSheet({ busy, notice }) {
   const input = el('input', {
     type: 'password',
     class: 'keys-input',
@@ -54,7 +55,7 @@ function importSheet({ busy, notice }) {
   );
 }
 
-function backupSheet({ saved, notice }) {
+export function backupSheet({ saved, notice }) {
   return sheet(
     { labelledBy: 'sheet-title', oncancel: keys.closeSheet },
     el('h2', { id: 'sheet-title', class: 'sheet__title', text: 'バックアップを保存' }),

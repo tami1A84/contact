@@ -59,19 +59,20 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
-test('初回は「パスキーで始める」と「パスキーでログイン」だけを出す', async ({ page }) => {
+test('初回は「パスキーで始める」「パスキーでログイン」「既存のキーではじめる」を出す', async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: '連絡先', level: 1 })).toBeVisible();
   await expect(page.getByRole('button', { name: 'パスキーで始める' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'パスキーでログイン' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '既存のキーではじめる' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
 test('初回の文字は本文と同じ色（朱の文字にしない）', async ({ page }) => {
   await page.goto('/');
   const bodyColor = await page.evaluate(() => getComputedStyle(document.body).color);
-  for (const name of ['パスキーで始める', 'パスキーでログイン']) {
+  for (const name of ['パスキーで始める', 'パスキーでログイン', '既存のキーではじめる']) {
     const color = await page.getByRole('button', { name, exact: true }).evaluate((node) => getComputedStyle(node).color);
     expect(color, name).toBe(bodyColor);
   }

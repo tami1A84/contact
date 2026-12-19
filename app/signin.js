@@ -5,6 +5,7 @@ import * as passkey from './passkey.js';
 import { parseBackup } from './backup.js';
 import { syncAccount } from './sync.js';
 import { replaceHash } from './history.js';
+import { openImport } from './keys.js';
 
 export const TEXT = {
   unsupported: 'このiPhoneでは使えません。iOS 18以降が必要です',
@@ -67,6 +68,13 @@ export function startWithNewPasskey() {
   return attempt(TEXT.createFailed, async () => {
     enter(await passkey.createAccount());
   });
+}
+
+// 既存の鍵ではじめる：鍵とセキュリティと同じ取り込みのシートを開く（完了は、バックアップを保存してから）。
+// 作れない場所では、シートを開く前に止める（取り込んでも、パスキーは作れないため）
+export function startWithExistingKey() {
+  if (!passkey.canCreateHere()) return patchSignin({ notice: TEXT.createOnlyHere });
+  return openImport();
 }
 
 export function signInWithPasskey() {

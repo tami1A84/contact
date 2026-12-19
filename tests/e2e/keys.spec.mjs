@@ -160,6 +160,54 @@ test('鍵とセキュリティの画面は、横にはみ出さない（取り�
   expect(await fits()).toBe(true);
 });
 
+// 初回の画面の「既存のキーではじめる」：鍵とセキュリティと同じ取り込みのシートを開く
+async function openImportFromWelcome(page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: '既存のキーではじめる' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('秘密鍵を取り込む');
+  return dialog;
+}
+
+test('初回の画面から既存のキーではじめる：バックアップを保存してから完了し、一覧に入る', async ({ page, context }) => {
+  const errors = trackErrors(page);
+  await useAuthenticator(context, page);
+  const dialog = await openImportFromWelcome(page);
+
+  await dialog.getByLabel('秘密鍵').fill(IMPORTED_HEX);
+  await dialog.getByRole('button', { name: 'パスキーで取り込む' }).click();
+  await expect(dialog.getByRole('button', { name: '完了' })).toBeDisabled();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    dialog.getByRole('button', { name: 'バックアップを保存' }).click(),
+  ]);
+  expect(readFileSync(await download.path(), 'utf8')).not.toContain(IMPORTED_HEX);
+  await expect(dialog.getByRole('button', { name: '完了' })).toBeEnabled();
+  await dialog.getByRole('button', { name: '完了' }).click();
+
+  await expect(page.getByRole('heading', { name: 'リスト' })).toBeVisible();
+  const stored = await keyInfoOf(page);
+  expect(stored.pubkey).toBe(IMPORTED.pubkey);
+  expect(stored.wrapped).toBeTruthy();
+  const everything = await page.evaluate(() => JSON.stringify({ ...localStorage }));
+  expect(everything).not.toContain(IMPORTED_HEX);
+  expect(errors).toEqual([]);
+});
+
+test('初回の画面から既存のキーではじめる：形の合わない文字は取り込まず、やめると何も残らない', async ({ page, context }) => {
+  await useAuthenticator(context, page);
+  const dialog = await openImportFromWelcome(page);
+
+  await dialog.getByLabel('秘密鍵').fill('nsec1xyz');
+  await dialog.getByRole('button', { name: 'パスキーで取り込む' }).click();
+  await expect(dialog).toContainText('秘密鍵の形ではありません');
+  await dialog.getByRole('button', { name: 'やめる' }).click();
+
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'パスキーで始める' })).toBeVisible();
+  expect(await keyInfoOf(page)).toBeNull();
+});
+
 // 秘密鍵の書き出し：警告を出し、Face IDで確認してから表示する。保存はしない。画面を離れると消える
 async function openExport(page) {
   await page.getByRole('button', { name: '秘密鍵を書き出す' }).click();
