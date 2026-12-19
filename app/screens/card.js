@@ -4,7 +4,7 @@
 import { el, icon } from '../dom.js';
 import { avatar, glassCapsule, glassCircle, nav } from '../components.js';
 import { cleanBody, cleanLine, displayName, httpsUrl, nip05Parts, npubOf, shortNpub } from '../format.js';
-import { openAdd, openMenu, openRemove } from '../write-actions.js';
+import { openAdd, openMenu, openProfileEdit, openRemove } from '../write-actions.js';
 
 const CONTACT_ACTIONS = [
   { label: 'メッセージ', icon: 'msg' },
@@ -137,6 +137,12 @@ function mediaImage(src) {
   return img;
 }
 
+// 右上：自分のカードは「編集」（マイカードが見つかったときだけ。無い人には出さない）、他人のカードは「…」
+function endControl(state, profile, isMe) {
+  if (!isMe) return glassCircle({ icon: 'more', label: 'その他', onMedia: true, onClick: () => openMenu(profile.pubkey) });
+  return state.cardOf === profile.pubkey ? glassCapsule({ text: '編集', onMedia: true, onClick: openProfileEdit }) : null;
+}
+
 export function cardScreen(state, { profile, isMe, backHref }) {
   const npub = npubOf(profile.pubkey);
   const address = nip05Parts(profile.nip05);
@@ -155,9 +161,7 @@ export function cardScreen(state, { profile, isMe, backHref }) {
       el('div', { class: 'media-bg', 'aria-hidden': 'true' }, picture ? mediaImage(picture) : null),
       nav({
         start: glassCircle({ icon: 'back', label: '戻る', href: backHref, onMedia: true }),
-        end: isMe
-          ? glassCapsule({ text: '編集', onMedia: true })
-          : glassCircle({ icon: 'more', label: 'その他', onMedia: true, onClick: () => openMenu(profile.pubkey) }),
+        end: endControl(state, profile, isMe),
       }),
       el(
         'main',

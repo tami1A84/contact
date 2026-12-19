@@ -2,7 +2,7 @@
 // ここでは送らない。署名（passkey.js）と送信（publish.js）は、呼び出し側（write.js）が行う。ネットワークも鍵も使わない。
 import { cleanLine } from './format.js';
 import { isHex64 } from './events.js';
-import { LIST_KIND } from './read-model.js';
+import { DELETION_KIND, LIST_KIND } from './read-model.js';
 
 export const CONTACTS_KIND = 3;
 export const MAX_LIST_MEMBERS = 5000;
@@ -91,6 +91,37 @@ export function planListWrite({ latest, me, change, now, confirmed = false }) {
   const changed = JSON.stringify(tags) !== JSON.stringify(latest.tags);
   const created_at = Math.max(now, latest.created_at + 1);
   return { ok: true, changed, template: { kind: LIST_KIND, created_at, tags, content: '' } };
+}
+
+// リストの削除の依頼（NIP-09 の kind:5）の下書き。消すのは、ご自身のリスト（a タグ「30000:作者:d」で指す）。
+//   latest：送る直前に取り直した、同じ d の最新のリスト。無ければ書かない（no-latest は write.js が断る）。
+// 送る先は write.js（ご自身の書き込み用リレーと yabu.me）。読むときは、削除の時刻がリストの時刻以上なら出さない（read-model.js）。
+export function planListDelete({ latest, me, change, now }) {
+  const fail = (reason) => ({ ok: false, reason });
+  if (!isHex64(lower(me))) return fail('no-account');
+  const d = typeof change?.d === 'string' ? change.d : '';
+  if (d.length === 0 || d.length > ID_MAX) return fail('bad-id');
+  if (latest === null) return fail('no-latest');
+  if (latest.kind !== LIST_KIND || lower(latest.pubkey) !== lower(me)) return fail('wrong-event');
+  if (latest.tags.find((tag) => tag[0] === 'd')?.[1] !== d) return fail('wrong-list');
+  // 中身がある一覧は「自分だけ」。中身は読まないので、ここでも消さない（今は表示も作成もしない）
+  if (latest.content.trim() !== '') return fail('private');
+
+  // 削除は、消すリストより後の時刻で出す（同じ秒にならないように）
+  const created_at = Math.max(now, latest.created_at + 1);
+  return {
+    ok: true,
+    changed: true,
+    template: {
+      kind: DELETION_KIND,
+      created_at,
+      tags: [
+        ['a', `${LIST_KIND}:${lower(me)}:${d}`],
+        ['k', String(LIST_KIND)],
+      ],
+      content: '',
+    },
+  };
 }
 
 // 連絡先（kind:3）の下書き。p タグを1つ足す、または1つ消す。content（リレーの案内などの中身）は、読まずにそのまま残す。

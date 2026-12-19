@@ -6,6 +6,8 @@ import { getState, setState } from './store.js';
 import { replaceHash } from './history.js';
 import { reasonText, writeChange } from './write.js';
 import { newListId } from './list-write.js';
+import { cleanProfileField, PROFILE_FIELDS } from './profile-write.js';
+import { rememberDeletedList } from './list-local.js';
 import { relaysFor } from './relay-list.js';
 import { queryRelays } from './relay.js';
 import { publishEvent } from './publish.js';
@@ -16,7 +18,7 @@ import { isHex64 } from './events.js';
 import { cleanLine } from './format.js';
 
 const PUBLIC_NOTICE_KEY = 'contacts.public-notice-shown';
-const CLOSED = Object.freeze({ sheet: null, pubkey: null, notice: '', shrink: null });
+const CLOSED = Object.freeze({ sheet: null, pubkey: null, listId: null, notice: '', shrink: null });
 const TEXT = Object.freeze({
   badPerson: 'Nostr ID（npub1…）か、公開鍵（64文字の16進数）を入れてください',
   needName: 'リストの名前を入れてください',
@@ -24,16 +26,25 @@ const TEXT = Object.freeze({
   notIn: 'この人は、連絡先に入っていません',
   listAlready: 'この人は、すでにこのリストに入っています',
   listNotIn: 'この人は、このリストに入っていません',
+  sameName: '名前は変わりません',
 });
 
 // 入力欄の文字。公開される情報なので状態には入れず、入力のたびに覚えるだけ（入力のたびに組み直さない）
 let draft = '';
+// マイカードの編集：開いたときの値（変えたところだけを送るため）と、入力中の値
+let profileStart = {};
+let profileDraft = {};
 // 人数が大きく減るとき、確認のあとに送り直す関数
 let retry = null;
 
 export const draftText = () => draft;
 export function setDraft(text) {
   draft = String(text ?? '');
+}
+
+export const profileText = (key) => profileDraft[key] ?? '';
+export function setProfileField(key, text) {
+  profileDraft = { ...profileDraft, [key]: String(text ?? '') };
 }
 
 const writeNow = () => getState().write;
@@ -78,13 +89,24 @@ export function openNewList() {
   patchWrite({ ...CLOSED, sheet: 'newList' });
 }
 
+// リストの名前を変える。開くときは、今の名前を入れておく（公開リストだけ）
+export function openRename(d) {
+  const list = getState().lists.find((l) => l.d === d && !l.isPrivate);
+  if (!list) return;
+  draft = list.title;
+  retry = null;
+  patchWrite({ ...CLOSED, sheet: 'rename', listId: d });
+}
+
 // 閉じる。送信中の書き込みは、閉じても続けて送る（結果は、次に開いたシートには出さない）
 export function closeWrite() {
   draft = '';
+  profileStart = {};
+  profileDraft = {};
   retry = null;
   const current = writeNow();
   if (current.sheet === null && current.shrink === null && current.notice === '') return;
-  patchWrite({ sheet: null, pubkey: null, notice: '', shrink: null });
+  patchWrite({ sheet: null, pubkey: null, listId: null, notice: '', shrink: null });
 }
 
 export function cancelShrink() {
@@ -292,6 +314,123 @@ export function submitNewList() {
       syncAccount();
     },
   });
+}
+
+// リストの名前を変える（名前だけ。中の人はそのまま残す）。名前が同じなら、送らずに伝える
+export function submitRename() {
+  const { listId } = writeNow();
+  const list = getState().lists.find((l) => l.d === listId && !l.isPrivate);
+  if (!list) {
+    patchWrite({ notice: reasonText({ reason: 'bad-id' }) });
+    return;
+  }
+  const title = cleanLine(draft, 80);
+  if (!title) {
+    patchWrite({ notice: TEXT.needName });
+    return;
+  }
+  if (title === list.title) {
+    patchWrite({ notice: TEXT.sameName });
+    return;
+  }
+  const { d } = list;
+  const before = list.title;
+  const setTitle = (name) => setState({ lists: getState().lists.map((l) => (l.d === d ? { ...l, title: name } : l)) });
+  commit({
+    pending: { kind: 'rename', d },
+    request: { type: 'list', change: { d, title }, expectExisting: true },
+    label: 'リスト',
+    apply: () => setTitle(title),
+    undo: () => setTitle(before),
+    noChange: TEXT.sameName,
+    onSaved: () => {
+      closeWrite();
+      syncAccount();
+    },
+  });
+}
+
+// リストを消す：確認のシートを開く（消せるのは、今の公開リストだけ）
+export function openDeleteList(d) {
+  const list = getState().lists.find((l) => l.d === d && !l.isPrivate);
+  if (!list) return;
+  retry = null;
+  patchWrite({ ...CLOSED, sheet: 'deleteList', listId: d });
+}
+
+// リストを消す。送って1つでも受け付けられたら、画面から外し、この端末でも読み直しても出さない。
+// 送るまでは画面に残す（シートに名前を出し続けるため）
+export function submitDeleteList() {
+  const { listId } = writeNow();
+  const list = getState().lists.find((l) => l.d === listId && !l.isPrivate);
+  if (!list) {
+    patchWrite({ notice: reasonText({ reason: 'bad-id' }) });
+    return;
+  }
+  const { d } = list;
+  commit({
+    pending: { kind: 'delete', d },
+    request: { type: 'list-delete', change: { d }, expectExisting: true },
+    label: 'リスト',
+    apply: () => {},
+    undo: () => {},
+    noChange: '',
+    onSaved: () => {
+      const { me } = getState();
+      if (me) rememberDeletedList(me.pubkey, d);
+      setState({ lists: getState().lists.filter((l) => l.d !== d) });
+      closeWrite();
+      syncAccount();
+    },
+  });
+}
+
+// マイカードを編集する：ご自身のマイカード（kind:0）があるときだけ開く。開いたときの値を覚え、変えた項目だけを送る
+export function openProfileEdit() {
+  const { me, cardOf } = getState();
+  if (!me || cardOf !== me.pubkey) return;
+  profileStart = Object.fromEntries(PROFILE_FIELDS.map((key) => [key, me[key] ?? '']));
+  profileDraft = { ...profileStart };
+  retry = null;
+  patchWrite({ ...CLOSED, sheet: 'profile' });
+}
+
+// 保存：開いたときと違う項目だけを送る。知らない項目（写真・確認済みアドレスなど）は、書き込みの中でそのまま残る
+export function submitProfile() {
+  const { me } = getState();
+  if (!me) return;
+  const change = {};
+  for (const key of PROFILE_FIELDS) {
+    if (profileDraft[key] !== profileStart[key]) change[key] = profileDraft[key];
+  }
+  if (Object.keys(change).length === 0) {
+    patchWrite({ notice: reasonText({ reason: 'nothing-to-change' }) });
+    return;
+  }
+  const before = me;
+  commit({
+    pending: { kind: 'profile' },
+    request: { type: 'profile', change },
+    label: 'マイカード',
+    apply: () => setState({ me: withProfile(getState().me, change) }),
+    undo: () => setState({ me: before }),
+    noChange: reasonText({ reason: 'nothing-to-change' }),
+    onSaved: () => {
+      closeWrite();
+      syncAccount();
+    },
+  });
+}
+
+// 画面に先に出す形（保存して読み直すと、リレーの中身になる）。空にした項目は、外す
+function withProfile(me, change) {
+  const next = { ...me };
+  for (const [key, text] of Object.entries(change)) {
+    const value = cleanProfileField(key, text);
+    if (value) next[key] = value;
+    else delete next[key];
+  }
+  return next;
 }
 
 // 画面を離れたら、開いているシートを閉じる（左スワイプで戻ったときに、前の画面のシートが残らないように）

@@ -507,3 +507,39 @@ a.field { text-decoration: none; color: inherit; }
 
 /* 書き出した秘密鍵：等幅で、長押しで選べる。表示だけに使い、保存しない（ガイド） */
 .keys-secret { font: var(--text-mono); color: var(--label); background: var(--bg-grouped); border-radius: var(--radius-surface); margin: 0 0 var(--gap-md); padding: var(--gap-sm) var(--gap-md); word-break: break-all; user-select: all; }
+
+/* ── 編集モードの行（pattern.lists）：左に削除、中の名前、右にならべ替えのつまみ ── */
+.cell--editing { padding: 0 var(--gap-sm); }
+.cell--editing.is-dragging { position: relative; z-index: 1; background: var(--surface-pressed); }
+.cell--editing .cell__main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--gap-md);
+  min-width: 0;
+  min-height: var(--hit-min);
+  padding: 0;
+  text-align: start;
+  font: var(--text-body);
+  color: inherit;
+}
+.edit-mark,
+.edit-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--hit-min);
+  height: var(--hit-min);
+  border-radius: 50%;
+}
+.edit-mark { color: var(--destructive); }
+/* つまみは、画面を指で動かす操作と分ける（touch-action）。押したまま動かしても、一覧はスクロールしない */
+.edit-handle { color: var(--label-tertiary); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.edit-handle:focus-visible { outline-offset: -2px; }
+
+/* マイカードの編集のシート：項目の名前と、入力欄 */
+.sheet__field { display: flex; flex-direction: column; gap: var(--gap-xs); margin: 0 0 var(--gap-sm); }
+.sheet__label { font: var(--text-label); color: var(--label-secondary); }
+.sheet__field .keys-input { margin: 0; }
+.keys-input--area { min-height: calc(var(--hit-min) * 1.6); resize: vertical; line-height: 1.4; }
