@@ -15,8 +15,8 @@ import { keysScreen } from './screens/keys.js';
 const app = document.getElementById('app');
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const scrollMemory = new Map();
-let currentRoute = null;
 let currentHash = null;
+let activeTransition = null; // いま動いている画面の切り替え（View Transitions）
 
 function buildCard(route, state) {
   let pubkey;
@@ -67,11 +67,14 @@ function openSheets() {
   }
 }
 
-function render(route, direction, { animate }) {
+// 画面を組み直す。動きを見せるときは View Transitions で入れ替える。
+// ブラウザの戻る（左スワイプ）は、ブラウザが動きを描くので、こちらは重ねず、その場で組み直す。
+function render(direction, { animate }) {
   const update = () => {
     try {
       if (currentHash !== null) scrollMemory.set(currentHash, window.scrollY);
-      const { bodyClass, nodes } = build(route, getState());
+      // 組む場所は、組むときの場所で決める（後から動いた切り替えが、前の画面を出さないように）
+      const { bodyClass, nodes } = build(parseRoute(location.hash), getState());
       document.body.className = bodyClass;
       app.replaceChildren(...nodes);
       openSheets();
@@ -84,11 +87,19 @@ function render(route, direction, { animate }) {
   if (animate && direction !== 'init' && document.startViewTransition && !reduceMotion.matches) {
     document.documentElement.dataset.nav = direction;
     const transition = document.startViewTransition(update);
+    activeTransition = transition;
+    const clear = () => {
+      if (activeTransition === transition) activeTransition = null;
+    };
+    transition.finished.then(clear, clear);
     // 続けて画面が変わったときの中断は想定内なので、未処理の拒否として残さない
     for (const settled of [transition.ready, transition.finished, transition.updateCallbackDone]) {
       settled.catch(() => {});
     }
   } else {
+    // 動いている切り替えがあれば終えてから組む（切り替えの絵が古い画面を残さないように）
+    activeTransition?.skipTransition?.();
+    activeTransition = null;
     update();
   }
 }
@@ -98,25 +109,22 @@ const remembered = rememberedMe();
 if (remembered) setState({ me: remembered });
 
 window.addEventListener('hashchange', () => {
-  // 向きは、履歴の順番で決める。戻る操作は、画面の深さに関係なく戻る向きに動く
-  const direction = settle();
-  const route = parseRoute(location.hash);
-  currentRoute = route;
-  render(route, direction, { animate: true });
+  // 向きは、履歴の順番で決める。戻る操作は、画面の深さに関係なく戻る向きに動く。
+  // ブラウザの戻る（左スワイプ）は、ブラウザの動きに任せ、ここでその場で組み直す
+  const { direction, animate } = settle();
+  render(direction, { animate });
 });
 
 subscribe(() => {
-  currentRoute = parseRoute(location.hash);
-  render(currentRoute, 'none', { animate: false });
+  render('none', { animate: false });
 });
 
-currentRoute = parseRoute(location.hash);
-if (getState().me && (currentRoute.name === 'root' || currentRoute.name === 'welcome')) {
+const startRoute = parseRoute(location.hash);
+if (getState().me && (startRoute.name === 'root' || startRoute.name === 'welcome')) {
   history.replaceState(null, '', '#/lists');
-  currentRoute = parseRoute('#/lists');
 }
 startHistory();
-render(currentRoute, 'init', { animate: false });
+render('init', { animate: false });
 checkSupport();
 // 鍵が残っている人は、リレーから自分の情報を読み直す
 if (getState().me) syncAccount();
