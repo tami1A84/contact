@@ -1,10 +1,10 @@
 // アプリのアイコンを作り直す：icons/icon.svg（原本）と、各サイズのPNG。
-// 印（しるし）の朱に「連」の一字。地色は tokens.css の --tint（ライト #C8401A）と同じ。
+// 黒い地に白い「連」の一字。地色は tokens.css の --tint（ライト #111114）と同じ。
 // PNG は CSS 変数を使えないので、ここに値を書く。描画は Chromium で行う（CHROMIUM_PATH で実行ファイルを指定できる）。
 import { writeFile } from 'node:fs/promises';
 import { chromium } from '@playwright/test';
 
-const TINT = '#C8401A';
+const TINT = '#111114';
 const INK = '#FFFFFF';
 const GLYPH = '連';
 const FONT = "'Noto Sans CJK JP', 'Hiragino Sans', sans-serif";

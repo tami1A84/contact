@@ -15,23 +15,24 @@
   --label: #111114;             /* 主要な文字 */
   --label-secondary: #6B6B73;   /* 補足（「マイカード」、件数）。白の上で5.3:1 */
   --label-tertiary: #A3A3AB;    /* プレースホルダー。飾り専用で、情報は載せない */
-  --label-on-tint: #FFFFFF;     /* 朱の塗りの上の文字 */
+  --label-on-tint: #FFFFFF;     /* 黒の塗りの上の文字 */
 
   /* ── 色：線 ───────────────────────────── */
   --separator: rgba(60, 60, 67, 0.18);   /* ヘアライン（0.5px） */
 
-  /* ── 色：アクセント（朱）。ブランド色はこの1つだけ ── */
-  --tint: #C8401A;              /* 白の上で5.0:1、--bg-grouped の上で4.55:1 */
-  --tint-pressed: #A8340F;
+  /* ── 色：アクセント。白と黒だけにする（オーナーの指示、2026-12-19）。朱は使わない ── */
+  --tint: #111114;              /* --label と同じ黒 */
+  --tint-pressed: #3A3A40;
+  --focus-ring: #6B6B73;        /* 検索欄など入力欄の縁。白の上で5.3:1 */
 
-  /* ── 色：意味を持つ色。意味があるときだけ使う ── */
-  --destructive: #D70015;       /* 削除、フォロー解除 */
-  --verified: #1B7D44;          /* NIP-05 の検証に成功 */
-  --zap: #B7791F;               /* Zapボタンのアイコンだけ。ブランド色ではない */
+  /* ── 色：意味を持つ色。色は付けず、文言と確認のシートで意味を伝える ── */
+  --destructive: #111114;       /* 削除、フォロー解除。本文と同じ黒 */
+  --verified: #111114;          /* NIP-05 の検証に成功。印の形で示す */
+  --zap: #111114;               /* 使っていない（Zapは他のボタンと同じ色） */
 
   /* ── アバターの代わりに出す色（写真がないとき） ── */
-  --avatar-fallback-l: 56%;     /* HSLの明度。白い頭文字が大きな文字として3:1以上になる */
-  --avatar-fallback-s: 28%;     /* HSLの彩度 */
+  --avatar-fallback-l: 50%;     /* HSLの明度。白い頭文字が大きな文字として3:1以上になる（灰色 #808080 で3.9:1） */
+  --avatar-fallback-s: 0%;      /* HSLの彩度。0 で灰色だけにする */
   --avatar-fallback-fg: #FFFFFF;
 
   /* ── ガラス素材：浮いて操作するもの専用（foundation.glass） ── */
@@ -107,13 +108,14 @@
     --label: #F5F5F7;
     --label-secondary: #9A9AA2;   /* --surface の上で6.1:1 */
     --label-tertiary: #5E5E66;
-    --label-on-tint: #111114;     /* 明るい朱の上は黒い文字 */
+    --label-on-tint: #111114;     /* 白の塗りの上は黒い文字 */
     --separator: rgba(84, 84, 88, 0.6);
-    --tint: #FF7A4D;              /* --surface の上で6.6:1 */
-    --tint-pressed: #E8663B;
-    --destructive: #FF453A;
-    --verified: #3DD68C;
-    --zap: #F2B544;
+    --tint: #F5F5F7;              /* --label と同じ白 */
+    --tint-pressed: #C7C7CC;
+    --focus-ring: #9A9AA2;        /* --surface の上で6.1:1 */
+    --destructive: #F5F5F7;
+    --verified: #F5F5F7;
+    --zap: #F5F5F7;
     --avatar-fallback-l: 38%;
     --glass-fill: rgba(40, 40, 44, 0.55);
     --glass-edge: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14),
