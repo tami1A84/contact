@@ -19,19 +19,6 @@ iPhone の Safari でホーム画面に追加して、アプリと同じよう�
 - **カード** — 人を開くと、名前と写真、Nostr ID、ライトニングアドレス、ウェブサイト、自己紹介、入っているリストを出します。
 - **マイカード › 鍵とセキュリティ** — 秘密鍵の取り込み・書き出し、この端末からのログアウトと削除。
 
-## 画面
-
-| はじめの画面 | リスト | 連絡先 |
-| :-: | :-: | :-: |
-| <img src="docs/screenshots/welcome.png" alt="パスキーで始める・ログインする画面" width="240"> | <img src="docs/screenshots/lists.png" alt="すべての連絡先、公開リスト、自分だけのリスト" width="240"> | <img src="docs/screenshots/contacts.png" alt="名前の順に並んだ連絡先と索引" width="240"> |
-
-| カード | 鍵とセキュリティ |
-| :-: | :-: |
-| <img src="docs/screenshots/card.png" alt="人のカード。アクションとプロフィールの項目" width="240"> | <img src="docs/screenshots/keys.png" alt="秘密鍵の取り込み・書き出し、ログアウト、削除" width="240"> |
-
-いちばん上は、オーナーの iPhone で撮った実際の画面です。
-上の表の画面は、架空の人とリストを入れて Chromium（iPhone 15 の表示幅）で撮りました。`npm run screenshots` で撮り直せます。
-
 ## 鍵とリレーの扱い
 
 - 秘密鍵は、この端末の外に送りません。パスキー（WebAuthn の PRF）で暗号化して、この端末に保存します（[nosskey-sdk](https://www.npmjs.com/package/nosskey-sdk)）。
@@ -54,7 +41,6 @@ npm test             # 単体テスト（node --test）と e2e（Playwright、Ch
 | --- | --- |
 | `npm run serve:lan` | 同じ Wi-Fi の端末から `http://<このPCのIP>:4180/` で開く。http なので、パスキーと Service Worker は動きません |
 | `npm run icons` | `icons/app-icon-source.jpg` から、アプリのアイコン一式を作り直す |
-| `npm run screenshots` | README の画面（`docs/screenshots/`）を撮り直す |
 | `npm run vendor` | 署名の確認とパスキーに使う `app/vendor/nostr.js` を作り直す |
 | `npm run sync:tokens` | デザインのトークンを `.ghost/materials/tokens.css` からコピーする |
 
