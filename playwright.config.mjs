@@ -30,5 +30,18 @@ export default defineConfig({
         launchOptions: { executablePath: process.env.CHROMIUM_PATH || undefined },
       },
     },
+    {
+      // iPhone 12 mini（375×812）。はみ出しとアクションの並びだけを見る
+      name: 'iphone-12-mini',
+      grep: /横にはみ出さない|アクション/,
+      use: {
+        browserName: 'chromium',
+        viewport: { width: 375, height: 812 },
+        deviceScaleFactor: 3,
+        isMobile: true,
+        hasTouch: true,
+        launchOptions: { executablePath: process.env.CHROMIUM_PATH || undefined },
+      },
+    },
   ],
 });

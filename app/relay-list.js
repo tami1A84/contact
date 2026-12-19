@@ -5,6 +5,9 @@ import { bytesToHex, hexToBytes, schnorr, sha256 } from './vendor/nostr-verify.j
 // 関係リストを問い合わせる先（オーナーの指定）
 export const INDEXER_RELAY = 'wss://directory.yabu.me';
 
+// 一覧が取れなかったときに使うリレー（オーナーの指定）
+export const FALLBACK_RELAY = 'wss://yabu.me';
+
 const RELAY_LIST_KIND = 10002;
 const MAX_RELAYS = 20; // 読み・書きそれぞれの上限
 const MAX_EVENTS = 10; // 1回の問い合わせで受け取る EVENT の上限（検証の負荷を抑える）
@@ -141,4 +144,16 @@ export function fetchRelayList(
     socket.onerror = finish;
     socket.onclose = finish;
   });
+}
+
+// 相手に使うリレーを決める。一覧が取れたら、その読みと書き。取れなければ、読みも書きも FALLBACK_RELAY。
+// 一覧はあっても片方が空なら、その片方だけ FALLBACK_RELAY にする。
+export async function relaysFor(pubkey, options = {}) {
+  const list = await fetchRelayList(pubkey, options);
+  const fallback = normalizeRelayUrl(FALLBACK_RELAY);
+  return {
+    source: list ? 'indexer' : 'fallback',
+    read: list?.read.length ? list.read : [fallback],
+    write: list?.write.length ? list.write : [fallback],
+  };
 }

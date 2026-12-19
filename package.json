@@ -11,7 +11,8 @@
     "test:unit": "node --test tests/unit/",
     "test:e2e": "playwright test",
     "test": "npm run test:unit && npm run test:e2e",
-    "vendor": "esbuild scripts/nostr-verify.entry.mjs --bundle --format=esm --target=es2020 --minify --legal-comments=inline --outfile=app/vendor/nostr-verify.js"
+    "vendor": "esbuild scripts/nostr-verify.entry.mjs --bundle --format=esm --target=es2020 --minify --legal-comments=inline --outfile=app/vendor/nostr-verify.js",
+    "serve:lan": "HOST=0.0.0.0 PORT=4180 node tests/serve.mjs"
   },
   "devDependencies": {
     "@noble/curves": "2.5.1",

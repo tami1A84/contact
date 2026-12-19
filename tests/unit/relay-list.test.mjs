@@ -4,12 +4,14 @@ import { schnorr } from '@noble/curves/secp256k1.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils.js';
 import {
+  FALLBACK_RELAY,
   INDEXER_RELAY,
   fetchRelayList,
   isValidRelayListEvent,
   latestRelayList,
   normalizeRelayUrl,
   parseRelayTags,
+  relaysFor,
 } from '../../app/relay-list.js';
 
 // 検証（app/relay-list.js とその中の vendor）とは別の実装（@noble の本体）で署名を作る
@@ -188,4 +190,24 @@ test('fetchRelayList: wss:// 以外と、公開鍵の形が違うときは接続
   assert.equal(await fetchRelayList(AUTHOR, { relay: 'ws://relay.example.com', WebSocketImpl: FakeSocket }), null);
   assert.equal(await fetchRelayList('not-a-pubkey', { WebSocketImpl: FakeSocket }), null);
   assert.equal(FakeSocket.last, null);
+});
+
+test('relaysFor: 一覧が取れなければ FALLBACK_RELAY を読みにも書きにも使う', async () => {
+  assert.equal(FALLBACK_RELAY, 'wss://yabu.me');
+  FakeSocket.last = null;
+  const pending = relaysFor(AUTHOR, { WebSocketImpl: FakeSocket, timeoutMs: 60000 });
+  FakeSocket.last.fail();
+  assert.deepEqual(await pending, { source: 'fallback', read: ['wss://yabu.me/'], write: ['wss://yabu.me/'] });
+});
+
+test('relaysFor: 一覧があればそれを使い、空の側だけ FALLBACK_RELAY にする', async () => {
+  FakeSocket.last = null;
+  const ev = signed({ tags: [['r', 'wss://a.example.com', 'read']] });
+  const pending = relaysFor(AUTHOR, { WebSocketImpl: FakeSocket, timeoutMs: 60000 });
+  const socket = FakeSocket.last;
+  socket.open();
+  const subId = socket.sent[0][1];
+  socket.receive(['EVENT', subId, ev]);
+  socket.receive(['EOSE', subId]);
+  assert.deepEqual(await pending, { source: 'indexer', read: ['wss://a.example.com/'], write: ['wss://yabu.me/'] });
 });
