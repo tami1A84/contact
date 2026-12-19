@@ -11,6 +11,7 @@ import { contactsScreen } from './screens/contacts.js';
 import { cardScreen } from './screens/card.js';
 import { notFoundScreen } from './screens/notfound.js';
 import { keysScreen } from './screens/keys.js';
+import { writeSheets } from './screens/write-sheets.js';
 
 const app = document.getElementById('app');
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -46,7 +47,8 @@ function build(route, state) {
     case 'contacts':
       return contactsScreen(state);
     case 'list': {
-      const list = state.lists.find((l) => l.d === route.d);
+      // 「自分だけ」のリストは表示しない（オーナーの指示）。開いても、一覧は出ない
+      const list = state.lists.find((l) => l.d === route.d && !l.isPrivate);
       return list ? contactsScreen(state, { list }) : notFoundScreen();
     }
     case 'me':
@@ -76,7 +78,8 @@ function render(direction, { animate }) {
       // 組む場所は、組むときの場所で決める（後から動いた切り替えが、前の画面を出さないように）
       const { bodyClass, nodes } = build(parseRoute(location.hash), getState());
       document.body.className = bodyClass;
-      app.replaceChildren(...nodes);
+      // 書き込みのシートは、どの画面の上にも、状態があるときだけ出す（write-actions.js で開く）
+      app.replaceChildren(...nodes, ...writeSheets(getState()));
       openSheets();
       window.scrollTo(0, direction === 'back' ? (scrollMemory.get(location.hash) ?? 0) : 0);
       currentHash = location.hash;

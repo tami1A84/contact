@@ -4,6 +4,7 @@
 import { el, icon } from '../dom.js';
 import { avatar, glassCapsule, glassCircle, nav } from '../components.js';
 import { cleanBody, cleanLine, displayName, httpsUrl, nip05Parts, npubOf, shortNpub } from '../format.js';
+import { openAdd, openMenu, openRemove } from '../write-actions.js';
 
 const CONTACT_ACTIONS = [
   { label: 'メッセージ', icon: 'msg' },
@@ -146,6 +147,8 @@ export function cardScreen(state, { profile, isMe, backHref }) {
     ...action,
     disabled: action.needsLightning ? !lightning : undefined,
   }));
+  // 連絡先に入っているか（書き込みの操作を、入っているかで切り替える）
+  const isContact = !isMe && state.contacts.some((person) => person.pubkey === profile.pubkey);
   return {
     bodyClass: 'screen screen--media',
     nodes: [
@@ -154,7 +157,7 @@ export function cardScreen(state, { profile, isMe, backHref }) {
         start: glassCircle({ icon: 'back', label: '戻る', href: backHref, onMedia: true }),
         end: isMe
           ? glassCapsule({ text: '編集', onMedia: true })
-          : glassCircle({ icon: 'more', label: 'その他', onMedia: true }),
+          : glassCircle({ icon: 'more', label: 'その他', onMedia: true, onClick: () => openMenu(profile.pubkey) }),
       }),
       el(
         'main',
@@ -163,7 +166,19 @@ export function cardScreen(state, { profile, isMe, backHref }) {
         el('h1', { class: 'card__name', text: displayName(profile) }),
         address ? el('p', { class: 'card__nip05', text: address.label }) : null,
         el('ul', { class: 'actions' }, actions.map(actionItem)),
+        // 連絡先に入っていない人には、主ボタンで追加する（pattern.contact-card）
+        !isMe && !isContact
+          ? el('button', { class: 'button button--primary', type: 'button', onclick: () => openAdd(profile.pubkey) }, '連絡先に追加')
+          : null,
         el('section', { class: 'fields' }, ...fieldsFor(state, profile, npub, isMe)),
+        // 連絡先に入っている人には、最後に「連絡先から削除」（確認を経てから書く）
+        isContact
+          ? el(
+              'button',
+              { class: 'button button--text button--destructive', type: 'button', onclick: () => openRemove(profile.pubkey) },
+              '連絡先から削除',
+            )
+          : null,
       ),
     ],
   };

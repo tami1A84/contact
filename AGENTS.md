@@ -23,7 +23,8 @@ npx @design-intelligence/ghost pull <当てはまるID…>
 - アイコンは `npm run icons` で作り直す（Chromium で描画。`CHROMIUM_PATH` で実行ファイルを指定）。
 - 署名の確認に使う `app/vendor/nostr.js` は `npm run vendor` で作り直す（元は `scripts/vendor.entry.mjs`。依存は `@noble/curves`、`@noble/hashes`、`nosskey-sdk` で、どれも devDependencies）。`app/relay-list.js` はリレー一覧を、id と署名を確かめてから使う。
 - リレーからの読み込み（`app/account.js`、`app/sync.js`）は読むだけです。送るのは REQ と CLOSE だけで、EVENT は送りません。受け取ったイベントは `app/events.js` で id と署名を確かめ、頼んだ条件に合うものだけ使います。
-- 読み先は、相手の関係リスト（kind:10002、インデクサー `wss://directory.yabu.me`）の読み先。取れなければ `wss://yabu.me`。「自分だけ」のリストは中身が暗号化されているので読まず、人数は「—」で出します。
+- 書き込み（連絡先の追加・削除、リストの作成・入れ替え。オーナーの決定、2026-12-19）は、`app/write-actions.js`（画面の操作）→ `app/write.js`（最新を取り直し、差分だけを当て、人数の確認、署名の結果を確かめる）→ `app/publish.js`（EVENT を送る）の一本の流れだけを通します。送る先は、ご自身の書き込み先（kind:10002 の write）と `wss://yabu.me`。yabu.me は、ご自身の一覧に入っていなくても送ります。インデクサー `wss://directory.yabu.me` には送りません。書く前に最新を読むのも、同じ送り先からです（オーナーの指示、2026-12-19 20:43）。「自分だけ」のリストは、今は作らず、表示もしません（オーナーの指示）。
+- 読み先は、相手の関係リスト（kind:10002、インデクサー `wss://directory.yabu.me`）の読み先。取れなければ `wss://yabu.me`。ご自身の一覧（0・3・30000）は、読み先と書き先の両方から読みます（書いたものは書き先にだけ届くため）。「自分だけ」のリストは中身が暗号化されているので読まず、人数は「—」で出します。
 - 読み込みの e2e（`tests/e2e/reads.spec.mjs`）は、リレーを `page.routeWebSocket` で代わりに立てて、署名済みのイベントを返します。パスキーの e2e は、起動後の読み込みがつながらないようにしてあります。
 - 鍵の管理（「マイカード › 鍵とセキュリティ」）：ログアウトは `clearCurrentKeyInfo()`（登録簿は残す）。この端末からの削除は `removeKeyInfo(pubkey, credentialId)`（パスキーは消えない）。`clearStoredKeyInfo()` は全部消すので使わない。
 - 既存の秘密鍵の取り込みは wrap（`createPasskey` のあと `importNostrKey`）。バックアップのファイルを保存するまで完了にしない。取り込むまで、鍵はこの端末に残さない。秘密鍵の文字は、読んだあとすぐに入力欄を空にし、画面にも状態にも残さない。

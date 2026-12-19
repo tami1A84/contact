@@ -78,15 +78,15 @@ test('初回の文字は本文と同じ色（朱の文字にしない）', async
   }
 });
 
-test('リスト画面：すべての連絡先の件数と、公開・自分だけの見出し', async ({ page }) => {
+test('リスト画面：すべての連絡先の件数と公開リスト。「自分だけ」は表示しない（オーナーの指示）', async ({ page }) => {
   const errors = trackErrors(page);
   await open(page, '#/lists');
   await expect(page.getByRole('heading', { name: 'リスト' })).toBeVisible();
   await expect(page.locator('a.cell', { hasText: 'すべての連絡先' }).locator('.cell__value')).toHaveText('4');
   await expect(page.getByText('公開リスト')).toBeVisible();
-  await expect(page.getByText('自分だけ')).toBeVisible();
+  await expect(page.getByText('自分だけ')).toHaveCount(0);
   await expect(page.getByText('開発者')).toBeVisible();
-  await expect(page.getByText('家族')).toBeVisible();
+  await expect(page.getByText('家族')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

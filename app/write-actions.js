@@ -1,0 +1,300 @@
+// 連絡先とリストへの書き込みの操作（画面のボタンから呼ぶ）。
+// シートは store の write で開く（組み直すたびに、状態から出す）。
+// 押した処理の中で Face ID の準備を始め（passkey.unlockForWrite）、そのあとで最新を読んで書く（write.js）。
+// 送る前に画面へ反映し（楽観的な更新）、失敗したら元に戻して理由を出す。成功したら、リレーから読み直す。
+import { getState, setState } from './store.js';
+import { replaceHash } from './history.js';
+import { reasonText, writeChange } from './write.js';
+import { newListId } from './list-write.js';
+import { relaysFor } from './relay-list.js';
+import { queryRelays } from './relay.js';
+import { publishEvent } from './publish.js';
+import * as passkey from './passkey.js';
+import { syncAccount } from './sync.js';
+import { hexFromNpub } from './bech32.js';
+import { isHex64 } from './events.js';
+import { cleanLine } from './format.js';
+
+const PUBLIC_NOTICE_KEY = 'contacts.public-notice-shown';
+const CLOSED = Object.freeze({ sheet: null, pubkey: null, notice: '', shrink: null });
+const TEXT = Object.freeze({
+  badPerson: 'Nostr ID（npub1…）か、公開鍵（64文字の16進数）を入れてください',
+  needName: 'リストの名前を入れてください',
+  alreadyIn: 'この人は、すでに連絡先に入っています',
+  notIn: 'この人は、連絡先に入っていません',
+  listAlready: 'この人は、すでにこのリストに入っています',
+  listNotIn: 'この人は、このリストに入っていません',
+});
+
+// 入力欄の文字。公開される情報なので状態には入れず、入力のたびに覚えるだけ（入力のたびに組み直さない）
+let draft = '';
+// 人数が大きく減るとき、確認のあとに送り直す関数
+let retry = null;
+
+export const draftText = () => draft;
+export function setDraft(text) {
+  draft = String(text ?? '');
+}
+
+const writeNow = () => getState().write;
+const patchWrite = (patch) => setState({ write: { ...getState().write, ...patch } });
+
+// 「連絡先は公開されます」は、最初に連絡先を追加するときに1度だけ伝える（flow.contacts-write）
+export function publicNoticeNeeded() {
+  try {
+    return localStorage.getItem(PUBLIC_NOTICE_KEY) === null;
+  } catch {
+    return true;
+  }
+}
+function rememberPublicNotice() {
+  try {
+    localStorage.setItem(PUBLIC_NOTICE_KEY, '1');
+  } catch {
+    // 保存できなくても、次の追加で出すだけ
+  }
+}
+
+export function openAdd(pubkey = null) {
+  draft = '';
+  retry = null;
+  patchWrite({ ...CLOSED, sheet: 'add', pubkey });
+}
+export function openMenu(pubkey) {
+  retry = null;
+  patchWrite({ ...CLOSED, sheet: 'menu', pubkey });
+}
+export function openLists(pubkey) {
+  retry = null;
+  patchWrite({ ...CLOSED, sheet: 'lists', pubkey });
+}
+export function openRemove(pubkey) {
+  retry = null;
+  patchWrite({ ...CLOSED, sheet: 'remove', pubkey });
+}
+export function openNewList() {
+  draft = '';
+  retry = null;
+  patchWrite({ ...CLOSED, sheet: 'newList' });
+}
+
+// 閉じる。送信中の書き込みは、閉じても続けて送る（結果は、次に開いたシートには出さない）
+export function closeWrite() {
+  draft = '';
+  retry = null;
+  const current = writeNow();
+  if (current.sheet === null && current.shrink === null && current.notice === '') return;
+  patchWrite({ sheet: null, pubkey: null, notice: '', shrink: null });
+}
+
+export function cancelShrink() {
+  retry = null;
+  patchWrite({ shrink: null });
+}
+
+// 人数の確認のあとに、同じ書き込みを確認済みとして送る
+export function confirmShrink() {
+  const next = retry;
+  retry = null;
+  patchWrite({ shrink: null });
+  next?.();
+}
+
+// 入力された Nostr ID（npub）か、公開鍵（16進数）を、16進数にする。形が違えば null
+function personKeyFrom(text) {
+  const value = String(text ?? '')
+    .trim()
+    .toLowerCase();
+  if (isHex64(value)) return value;
+  if (value.startsWith('npub1')) {
+    try {
+      return hexFromNpub(value);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+// 連絡先（kind:3）の書き込みで、「すでに一覧がある」と見なすか。
+// 読み終わって0人のときだけ、最初の一覧を作れる。それ以外は、読み直して見つからなければ書かない。
+function contactsExpectExisting() {
+  const { contacts, sync } = getState();
+  return !(sync.status === 'done' && contacts.length === 0);
+}
+
+// 押した処理の中で呼ぶ。WebAuthn を開くのを、リレーを読む前に始める（Safari は操作の外で開けないことがあるため）。
+// 失敗は、署名の段階で理由として伝える。
+function unlockSafely() {
+  let unlocked;
+  try {
+    unlocked = passkey.unlockForWrite();
+  } catch (error) {
+    unlocked = Promise.reject(error);
+  }
+  unlocked.catch(() => {});
+  return unlocked;
+}
+
+function liveDeps(unlocked) {
+  return {
+    route: (pubkey) => relaysFor(pubkey),
+    query: (urls, filters) => queryRelays(urls, filters),
+    sign: (template) => unlocked.then(() => passkey.signWithCurrentKey(template)),
+    publish: (event, urls) => publishEvent(event, urls),
+    now: () => Math.floor(Date.now() / 1000),
+  };
+}
+
+// 1件の書き込みを始める。apply で画面に先に反映し、失敗・変わらないときは undo で戻す。
+// 人数が大きく減るときは、書かずに人数を出して確認する（retry で送り直す）。
+function commit({ pending, request, label, apply, undo, noChange, onSaved }) {
+  const me = getState().me?.pubkey ?? '';
+
+  const settle = (result) => {
+    patchWrite({ pending: null });
+    if (result.ok && result.changed) {
+      onSaved();
+      return;
+    }
+    undo();
+    if (result.ok) {
+      patchWrite({ notice: noChange });
+      return;
+    }
+    if (result.reason === 'shrinks') {
+      // 送り直すときも、押した処理の中で Face ID の準備をする（前の準備は、時間が経つと切れている）
+      retry = () => attempt({ confirmed: true }, unlockSafely());
+      patchWrite({ shrink: { label, before: result.before, after: result.after } });
+      return;
+    }
+    patchWrite({ notice: reasonText(result) });
+  };
+
+  const attempt = (extra, unlocked) => {
+    patchWrite({ pending, notice: '', shrink: null });
+    apply();
+    writeChange({ ...request, ...extra, me }, liveDeps(unlocked)).then(settle, () => settle({ ok: false, reason: 'failed' }));
+  };
+
+  attempt({}, unlockSafely());
+}
+
+// 連絡先に追加：カードから（相手が決まっている）、または入力欄の Nostr ID から
+export function submitAdd() {
+  const pubkey = writeNow().pubkey ?? personKeyFrom(draft);
+  if (!pubkey) {
+    patchWrite({ notice: TEXT.badPerson });
+    return;
+  }
+  addPerson(pubkey);
+}
+
+function addPerson(pubkey) {
+  const { me, contacts } = getState();
+  if (!me) return;
+  if (pubkey === me.pubkey) {
+    patchWrite({ notice: reasonText({ reason: 'self' }) });
+    return;
+  }
+  if (contacts.some((p) => p.pubkey === pubkey)) {
+    patchWrite({ notice: TEXT.alreadyIn });
+    return;
+  }
+  commit({
+    pending: { kind: 'contact', pubkey },
+    request: { type: 'follow', change: { add: pubkey }, expectExisting: contactsExpectExisting() },
+    label: '連絡先',
+    apply: () => setState({ contacts: [...getState().contacts, { pubkey }] }),
+    undo: () => setState({ contacts: getState().contacts.filter((p) => p.pubkey !== pubkey) }),
+    noChange: TEXT.alreadyIn,
+    onSaved: () => {
+      rememberPublicNotice();
+      closeWrite();
+      syncAccount();
+    },
+  });
+}
+
+// 連絡先から削除：開いているシートの相手を、1人だけ外す（一括の削除はしない）
+export function removePerson() {
+  const { pubkey } = writeNow();
+  const { contacts, me } = getState();
+  if (!me || !pubkey) return;
+  const removed = contacts.find((p) => p.pubkey === pubkey);
+  if (!removed) {
+    patchWrite({ notice: TEXT.notIn });
+    return;
+  }
+  commit({
+    pending: { kind: 'contact', pubkey },
+    request: { type: 'follow', change: { remove: pubkey }, expectExisting: true },
+    label: '連絡先',
+    apply: () => setState({ contacts: getState().contacts.filter((p) => p.pubkey !== pubkey) }),
+    undo: () => {
+      if (!getState().contacts.some((p) => p.pubkey === pubkey)) setState({ contacts: [...getState().contacts, removed] });
+    },
+    noChange: TEXT.notIn,
+    onSaved: () => {
+      closeWrite();
+      // カードは、連絡先とリストの中の人だけ開ける。外した人は、もう開けないので、一覧へ戻す（履歴は増やさない）
+      replaceHash('#/contacts', 'none');
+      syncAccount();
+    },
+  });
+}
+
+// リストの中の人を、画面の上で入れ替える（楽観的な更新と、戻すとき）
+function setMember(d, pubkey, inList) {
+  setState({
+    lists: getState().lists.map((list) => {
+      if (list.d !== d || !list.pubkeys) return list;
+      const has = list.pubkeys.includes(pubkey);
+      if (has === inList) return list;
+      return { ...list, pubkeys: inList ? [...list.pubkeys, pubkey] : list.pubkeys.filter((key) => key !== pubkey) };
+    }),
+  });
+}
+
+// リストに入れる・外す（切り替え）。シートは開いたまま、続けて切り替えられる
+export function toggleListMembership(d, pubkey) {
+  const list = getState().lists.find((l) => l.d === d);
+  if (!list || !list.pubkeys) return;
+  const on = list.pubkeys.includes(pubkey);
+  commit({
+    pending: { kind: 'list', d },
+    request: { type: 'list', change: on ? { d, remove: pubkey } : { d, add: pubkey }, expectExisting: true },
+    label: `リスト「${list.title}」の人`,
+    apply: () => setMember(d, pubkey, !on),
+    undo: () => setMember(d, pubkey, on),
+    noChange: on ? TEXT.listNotIn : TEXT.listAlready,
+    onSaved: () => syncAccount(),
+  });
+}
+
+// リストを作る（名前だけ。「自分だけ」は作らない：オーナーの指示）
+export function submitNewList() {
+  const title = cleanLine(draft, 80);
+  if (!title) {
+    patchWrite({ notice: TEXT.needName });
+    return;
+  }
+  const d = newListId();
+  commit({
+    pending: { kind: 'new' },
+    request: { type: 'list', change: { d, title }, expectExisting: false },
+    label: 'リスト',
+    apply: () => setState({ lists: [...getState().lists, { d, title, isPrivate: false, pubkeys: [] }] }),
+    undo: () => setState({ lists: getState().lists.filter((list) => list.d !== d) }),
+    noChange: '',
+    onSaved: () => {
+      closeWrite();
+      syncAccount();
+    },
+  });
+}
+
+// 画面を離れたら、開いているシートを閉じる（左スワイプで戻ったときに、前の画面のシートが残らないように）
+window.addEventListener('hashchange', () => {
+  if (writeNow().sheet !== null) closeWrite();
+});

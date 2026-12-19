@@ -15,3 +15,14 @@ export function signed(sk, { kind = 1, created_at = 1700000000, tags = [], conte
   const sig = bytesToHex(schnorr.sign(hexToBytes(id), sk));
   return { id, pubkey, created_at, kind, tags, content, sig };
 }
+
+// アプリが送ったイベントを、テスト側の実装（@noble の本体）で確かめる。id と署名が合うものだけ true
+export function verifyEvent(event) {
+  try {
+    const serialized = JSON.stringify([0, event.pubkey, event.created_at, event.kind, event.tags, event.content]);
+    const id = bytesToHex(sha256(new TextEncoder().encode(serialized)));
+    return id === event.id && schnorr.verify(hexToBytes(event.sig), hexToBytes(id), hexToBytes(event.pubkey));
+  } catch {
+    return false;
+  }
+}

@@ -7,7 +7,6 @@ import { keyFromSeed, signed } from '../support/signing.mjs';
 const OWNER = keyFromSeed(0x33);
 const FRIEND = keyFromSeed(0x44); // 連絡先
 const MEMBER = keyFromSeed(0x55); // リストの中にいるが、連絡先ではない人
-const PRIVATE_NOTE = 'このリストは暗号化されているため、中身はまだ表示できません';
 const LOADING = 'リレーから読んでいます…';
 const FAILED = 'リレーから読めませんでした。少し待ってから、開き直してください。';
 const INDEXER = 'directory.yabu.me';
@@ -88,10 +87,9 @@ test('保存しておいたアカウントを開くと、リレーから連絡�
   await page.goto('/');
 
   await expect(page.getByRole('link', { name: /開発者/ })).toContainText('2');
-  await expect(page.getByRole('link', { name: /家族/ })).toContainText('—');
+  // 「自分だけ」のリストは表示しない（オーナーの指示）
+  await expect(page.getByRole('link', { name: /家族/ })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /すべての連絡先/ })).toContainText('1');
-  await page.getByRole('link', { name: /家族/ }).click();
-  await expect(page.getByText(PRIVATE_NOTE)).toBeVisible();
 
   expect(sent).toContain('REQ');
   for (const type of sent) expect(['REQ', 'CLOSE']).toContain(type);
