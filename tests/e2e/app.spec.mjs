@@ -323,4 +323,15 @@ test.describe('戻る（ボタンと左端からのスワイプ）は、同じ�
     await expect(page).not.toHaveURL(/#\/contacts$/);
     await expect(page.locator('html')).toHaveAttribute('data-nav', 'back');
   });
+
+  test('リストから開いた人の戻るは、そのリストへ戻る', async ({ page }) => {
+    await open(page, '#/lists');
+    await page.locator('a.cell', { hasText: '開発者' }).click();
+    await expect(page).toHaveURL(/#\/lists\/devs$/);
+    await page.locator('a.row', { hasText: 'Alice Example' }).click();
+    await expect(page).toHaveURL(/#\/p\//);
+    await page.getByRole('link', { name: '戻る', exact: true }).click();
+    await expect(page).toHaveURL(/#\/lists\/devs$/);
+    await expect(page.getByRole('heading', { name: '開発者', level: 1 })).toBeVisible();
+  });
 });
