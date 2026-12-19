@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadAccount } from '../../app/account.js';
+import { assembleAccount, loadAccount, mergeAccountEvents } from '../../app/account.js';
 import { keyFromSeed, signed } from '../support/signing.mjs';
 
 const OWNER = keyFromSeed(0x33);
@@ -97,6 +97,7 @@ test('リスト・連絡先が無い新しい人は、自分の公開鍵だけ�
   assert.deepEqual(result, {
     ok: true,
     source: 'indexer',
+    events: { own: [], profiles: [] },
     me: { pubkey: OWNER.pubkey },
     hasCard: false,
     contacts: [],
@@ -111,4 +112,80 @@ test('自分の情報は、読み先と書き先の両方から読む（書い�
   const result = await loadAccount(OWNER.pubkey, { relays: split, query });
   assert.deepEqual(result.contacts, [{ pubkey: FRIEND.pubkey }]);
   assert.deepEqual(calls[0].relays, ['wss://r.example.test/', 'wss://w.example.test/']);
+});
+
+test('保存していた連絡先と読んだものを合わせ、新しい方を残す（読めなかった古い分で戻さない）', async () => {
+  const saved = signed(OWNER.sk, { kind: 3, created_at: 500, tags: [['p', FRIEND.pubkey]] });
+  const staleOnRelay = signed(OWNER.sk, { kind: 3, created_at: 400, tags: [['p', STRANGER.pubkey]] });
+  const { query } = fakeRelay([staleOnRelay]);
+  const result = await loadAccount(OWNER.pubkey, { relays: ROUTE, query, cached: { own: [saved], profiles: [] } });
+  assert.deepEqual(result.contacts, [{ pubkey: FRIEND.pubkey }]);
+  assert.deepEqual(
+    result.events.own.filter((event) => event.kind === 3).map((event) => event.id),
+    [saved.id],
+  );
+});
+
+test('保存していた連絡先より新しいものが読めたら、置き換える（削除した人は、もう出ない）', async () => {
+  const saved = signed(OWNER.sk, { kind: 3, created_at: 500, tags: [['p', FRIEND.pubkey]] });
+  const newer = signed(OWNER.sk, { kind: 3, created_at: 600, tags: [['p', STRANGER.pubkey]] });
+  const { query } = fakeRelay([newer]);
+  const result = await loadAccount(OWNER.pubkey, { relays: ROUTE, query, cached: { own: [saved], profiles: [] } });
+  assert.deepEqual(result.contacts, [{ pubkey: STRANGER.pubkey }]);
+});
+
+test('保存していた消す依頼は残し、消したリストは、読めなかったときでも保存していたものからも出さない', async () => {
+  const list = signed(OWNER.sk, { kind: 30000, created_at: 100, tags: [['d', 'gone'], ['title', '消す']] });
+  const removal = signed(OWNER.sk, { kind: 5, created_at: 200, tags: [['a', `30000:${OWNER.pubkey}:gone`]] });
+  const { query } = fakeRelay([]);
+  const result = await loadAccount(OWNER.pubkey, { relays: ROUTE, query, cached: { own: [list, removal], profiles: [] } });
+  assert.deepEqual(result.lists, []);
+  assert.ok(result.events.own.some((event) => event.id === removal.id));
+});
+
+test('プロフィールは、いまの連絡先とリストの中の人だけを残す。読めなかった人の名前は、保存していたもので補う', async () => {
+  const contacts = signed(OWNER.sk, { kind: 3, created_at: 600, tags: [['p', FRIEND.pubkey]] });
+  const savedProfiles = [
+    signed(FRIEND.sk, { kind: 0, content: JSON.stringify({ display_name: '友人' }) }),
+    signed(STRANGER.sk, { kind: 0, content: JSON.stringify({ display_name: 'もう連絡先にない人' }) }),
+  ];
+  const { query } = fakeRelay([contacts]);
+  const result = await loadAccount(OWNER.pubkey, { relays: ROUTE, query, cached: { own: [], profiles: savedProfiles } });
+  assert.deepEqual(result.events.profiles.map((event) => event.pubkey), [FRIEND.pubkey]);
+  assert.deepEqual(result.contacts, [{ pubkey: FRIEND.pubkey, display_name: '友人' }]);
+});
+
+test('保存していたものに、ほかの人が作った自分の情報が混ざっていても使わない', async () => {
+  const foreign = signed(FRIEND.sk, { kind: 3, created_at: 900, tags: [['p', STRANGER.pubkey]] });
+  const { query } = fakeRelay([]);
+  const result = await loadAccount(OWNER.pubkey, { relays: ROUTE, query, cached: { own: [foreign], profiles: [] } });
+  assert.deepEqual(result.contacts, []);
+});
+
+test('同じ置き換えの鍵（d）のリストは、新しい1件だけ残す。消す依頼は、すべて残す', () => {
+  const old = signed(OWNER.sk, { kind: 30000, created_at: 100, tags: [['d', 'a'], ['title', '古い']] });
+  const newer = signed(OWNER.sk, { kind: 30000, created_at: 200, tags: [['d', 'a'], ['title', '新しい']] });
+  const other = signed(OWNER.sk, { kind: 30000, created_at: 150, tags: [['d', 'b']] });
+  const removal1 = signed(OWNER.sk, { kind: 5, created_at: 120, tags: [['a', `30000:${OWNER.pubkey}:zzz`]] });
+  const removal2 = signed(OWNER.sk, { kind: 5, created_at: 130, tags: [['a', `30000:${OWNER.pubkey}:yyy`]] });
+  const merged = mergeAccountEvents(
+    OWNER.pubkey,
+    { own: [old, other, removal1], profiles: [] },
+    { own: [newer, removal2], profiles: [] },
+  );
+  assert.deepEqual(merged.own.map((event) => event.id).sort(), [newer.id, other.id, removal1.id, removal2.id].sort());
+});
+
+test('保存したもの（events）から作った画面は、読んだときの画面と同じになる（読み直さなくても、同じ形）', async () => {
+  const events = [
+    signed(OWNER.sk, { kind: 0, content: JSON.stringify({ name: 'オーナー' }) }),
+    signed(OWNER.sk, { kind: 3, tags: [['p', FRIEND.pubkey]] }),
+    signed(OWNER.sk, { kind: 30000, tags: [['d', 'devs'], ['title', '開発者'], ['p', FRIEND.pubkey], ['p', MEMBER.pubkey]] }),
+    signed(FRIEND.sk, { kind: 0, content: JSON.stringify({ display_name: '友人' }) }),
+    signed(MEMBER.sk, { kind: 0, content: JSON.stringify({ display_name: 'リストだけ' }) }),
+  ];
+  const { query } = fakeRelay(events);
+  const { ok, source, events: saved, ...view } = await loadAccount(OWNER.pubkey, { relays: ROUTE, query });
+  assert.equal(ok, true);
+  assert.deepEqual(assembleAccount(OWNER.pubkey, saved), view);
 });

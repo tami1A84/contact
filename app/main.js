@@ -4,7 +4,7 @@ import { parseRoute } from './router.js';
 import { settle, startHistory } from './history.js';
 import { hexFromNpub } from './bech32.js';
 import { checkSupport, rememberedMe } from './signin.js';
-import { syncAccount } from './sync.js';
+import { showCachedAccount, syncAccount } from './sync.js';
 import { welcomeScreen } from './screens/welcome.js';
 import { listsScreen } from './screens/lists.js';
 import { contactsScreen } from './screens/contacts.js';
@@ -127,9 +127,11 @@ if (getState().me && (startRoute.name === 'root' || startRoute.name === 'welcome
   history.replaceState(null, '', '#/lists');
 }
 startHistory();
+// 鍵が残っている人は、保存しておいた連絡先をまず出す（ローカルファースト。保存の読み出しは短い時間までしか待たない）
+if (remembered) await showCachedAccount(remembered.pubkey);
 render('init', { animate: false });
 checkSupport();
-// 鍵が残っている人は、リレーから自分の情報を読み直す
+// 鍵が残っている人は、リレーから自分の情報を読み直す（保存も新しくする）
 if (getState().me) syncAccount();
 
 if ('serviceWorker' in navigator) {

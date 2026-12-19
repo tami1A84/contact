@@ -1,9 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { eventId, isNewer, isValidEvent, latestBy, newest } from '../../app/events.js';
+import { eventId, isNewer, isValidEvent, isWellFormed, latestBy, newest } from '../../app/events.js';
 import { keyFromSeed, signed } from '../support/signing.mjs';
 
 const ALICE = keyFromSeed(0x11);
+
+test('isWellFormed：形と id だけを見る（署名は見ない。保存したものを読むときに使う）', () => {
+  const event = signed(ALICE.sk, { kind: 3, tags: [['p', 'a'.repeat(64)]] });
+  assert.equal(isWellFormed(event), true);
+  assert.equal(isWellFormed({ ...event, content: 'すり替え' }), false); // id が合わない
+  assert.equal(isWellFormed({ ...event, tags: [['p', 1]] }), false); // タグは文字列だけ
+  assert.equal(isWellFormed(null), false);
+  // 署名だけ合わないもの：形と id は合うので通す（署名は、受け取ったときに isValidEvent で確かめてある）
+  const badSig = { ...event, sig: '00'.repeat(64) };
+  assert.equal(isWellFormed(badSig), true);
+  assert.equal(isValidEvent(badSig), false);
+});
 
 test('isValidEvent：形・id・署名が合うものだけ通す', () => {
   const event = signed(ALICE.sk, { kind: 3, tags: [['p', 'a'.repeat(64)]] });
