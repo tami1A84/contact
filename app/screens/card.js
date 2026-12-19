@@ -114,7 +114,8 @@ function fieldsFor(state, profile, npub, isMe) {
   if (website) fields.push(linkField('ウェブサイト', website));
   const about = cleanBody(profile.about);
   if (about) fields.push(aboutField(about));
-  const lists = state.lists.filter((list) => list.pubkeys.includes(profile.pubkey));
+  // 「自分だけ」のリストは中身が読めないので、ここには入れない（pubkeys は null）
+  const lists = state.lists.filter((list) => (list.pubkeys ?? []).includes(profile.pubkey));
   if (lists.length > 0) fields.push(textField('入っているリスト', lists.map((l) => l.title).join('、')));
   if (isMe) {
     fields.push(

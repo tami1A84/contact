@@ -1,8 +1,9 @@
 // 起動と画面の切り替え。ハッシュが変わるたびに画面を組み直し、進む・戻るの向きで遷移を変える。
-import { getState, setState, subscribe } from './store.js';
+import { getState, knownPeople, setState, subscribe } from './store.js';
 import { directionBetween, parseRoute } from './router.js';
 import { hexFromNpub } from './bech32.js';
 import { checkSupport, rememberedMe } from './signin.js';
+import { syncAccount } from './sync.js';
 import { welcomeScreen } from './screens/welcome.js';
 import { listsScreen } from './screens/lists.js';
 import { contactsScreen } from './screens/contacts.js';
@@ -25,7 +26,7 @@ function buildCard(route, state) {
   if (state.me && state.me.pubkey === pubkey) {
     return cardScreen(state, { profile: state.me, isMe: true, backHref: '#/contacts' });
   }
-  const profile = state.contacts.find((p) => p.pubkey === pubkey);
+  const profile = knownPeople(state).get(pubkey);
   if (!profile) return notFoundScreen();
   return cardScreen(state, { profile, isMe: false, backHref: '#/contacts' });
 }
@@ -111,6 +112,8 @@ if (getState().me && (currentRoute.name === 'root' || currentRoute.name === 'wel
 }
 render(currentRoute, 'init', { animate: false });
 checkSupport();
+// 鍵が残っている人は、リレーから自分の情報を読み直す
+if (getState().me) syncAccount();
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {

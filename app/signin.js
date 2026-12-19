@@ -3,6 +3,7 @@
 import { getState, setState } from './store.js';
 import * as passkey from './passkey.js';
 import { parseBackup } from './backup.js';
+import { syncAccount } from './sync.js';
 
 export const TEXT = {
   unsupported: 'このiPhoneでは使えません。iOS 18以降が必要です',
@@ -23,6 +24,7 @@ function patchSignin(patch) {
 function enter(keyInfo) {
   patchSignin({ busy: false, notice: '', choice: null });
   setState({ me: { pubkey: keyInfo.pubkey, name: keyInfo.username ?? '' } });
+  syncAccount();
   location.hash = '#/lists';
 }
 

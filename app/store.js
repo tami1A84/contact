@@ -1,11 +1,14 @@
-// 画面が読む状態。外部データ（リレー）はまだ入れていない。次の段階で、ここに流し込む。
+// 画面が読む状態。リレーから読んだ内容は sync.js が入れる。sync は読み込みの状態（読んでいる・読めなかった）。
+// people は連絡先とリストの中の人（連絡先でない人も入る）。
 // signin は初回の画面の状態：対応の確認、処理中、選ぶシートの中身、通知（flow.passkey-signin）。
 const listeners = new Set();
 let state = Object.freeze({
   me: null,
   contacts: [],
+  people: [],
   lists: [],
   signin: Object.freeze({ support: 'checking', busy: false, notice: '', choice: null }),
+  sync: Object.freeze({ status: 'idle' }),
 });
 
 export function getState() {
@@ -20,4 +23,13 @@ export function setState(patch) {
 export function subscribe(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+// 公開鍵から人を引けるようにする（自分・連絡先・リストの中の人）。ないときは、呼び出し側で公開鍵だけにする
+export function knownPeople(current) {
+  const index = new Map();
+  for (const profile of [current.me, ...current.contacts, ...current.people]) {
+    if (profile && !index.has(profile.pubkey)) index.set(profile.pubkey, profile);
+  }
+  return index;
 }

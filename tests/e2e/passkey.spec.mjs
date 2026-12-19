@@ -46,6 +46,11 @@ async function startAccount(page) {
   return keyInfoOf(page);
 }
 
+// 起動後の読み込みは、リレーにつながない（テストの外へ出さない）。つながらないので、一覧は「読めなかった」を出す
+test.beforeEach(async ({ page }) => {
+  await page.routeWebSocket(/^wss:\/\//, (ws) => ws.close());
+});
+
 test('パスキーで始めると一覧へ進み、次に開いたときは確認なしで一覧に入る', async ({ page, context }) => {
   const errors = trackErrors(page);
   await useAuthenticator(context, page);

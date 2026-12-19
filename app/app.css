@@ -398,6 +398,8 @@ a.cell:active { background: var(--surface-pressed); }
 }
 .welcome__title { font: var(--text-display); }
 .welcome__notice { font: var(--text-body); color: var(--label-secondary); }
+/* 読み込みの状態（一覧の上の一行） */
+.sync-note { font: var(--text-body); color: var(--label-secondary); margin: 0; padding: var(--gap-md) var(--inset-page); text-align: center; }
 .welcome__actions { display: flex; flex-direction: column; gap: var(--gap-md); width: 100%; margin-top: var(--gap-xl); }
 
 /* ── シート（<dialog>、下から出る） ── */
