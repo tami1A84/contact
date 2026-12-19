@@ -1,8 +1,9 @@
-// 鍵とセキュリティ（マイカード › 鍵とセキュリティ）。ログアウト、この端末からの削除、既存の秘密鍵の取り込み。
+// 鍵とセキュリティ（マイカード › 鍵とセキュリティ）。ログアウト、この端末からの削除、既存の秘密鍵の取り込み、秘密鍵の書き出し。
 // 取り込みは、バックアップを保存するまで完了にしない（ガイド）。取り込むまで、鍵はこの端末に残らない。
-// 秘密鍵の文字は、読んだあとすぐに捨てる（画面にも状態にも残さない）。
+// 秘密鍵の文字は、読んだあとすぐに捨てる（画面にも状態にも残さない）。書き出した値は、表示のためだけに下の変数に置く。
 import { getState, setState } from './store.js';
 import * as passkey from './passkey.js';
+import { nsecFromHex } from './bech32.js';
 import { parseSecret } from './secret.js';
 import { syncAccount } from './sync.js';
 
@@ -12,24 +13,51 @@ export const TEXT = {
   importFailed: '取り込めませんでした。もう一度お試しください',
   cancelled: 'パスキーの確認が取り消されました',
   unsupported: 'このiPhoneでは使えません。iOS 18以降が必要です',
+  createOnlyHere: 'パスキーは、本番のアドレスでだけ作れます',
+  exportFailed: '表示できませんでした。もう一度お試しください',
+  copied: 'コピーしました',
+  copyFailed: 'コピーできませんでした。文字を長押しして選んでください',
 };
 
-const CLOSED = Object.freeze({ sheet: null, busy: false, notice: '', pending: null, saved: false });
+const CLOSED = Object.freeze({ sheet: null, busy: false, notice: '', pending: null, saved: false, exportStep: null });
+
+// 書き出した秘密鍵（nsec）。状態（store）にも保存にも置かない。閉じる・画面を離れる・アプリを隠すと消す
+let revealed = null;
 
 function patchKeys(patch) {
   setState({ keys: { ...getState().keys, ...patch } });
 }
 
+function hideRevealed() {
+  if (revealed === null) return;
+  revealed = null;
+  patchKeys({ ...CLOSED });
+}
+
+// 画面を離れたとき、アプリを隠したときは、書き出した値を残さない
+window.addEventListener('hashchange', hideRevealed);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) hideRevealed();
+});
+
 // この端末で、誰も開いていない状態に戻す（一覧の中身も消す）
 function leaveAccount() {
+  revealed = null;
   setState({ me: null, contacts: [], people: [], lists: [], sync: { status: 'idle' }, keys: CLOSED });
   location.hash = '#/welcome';
 }
 
 function describe(error) {
   if (String(error?.message ?? '').includes('PRF secret not available')) return TEXT.unsupported;
+  if (error?.message === passkey.NOT_HERE) return TEXT.createOnlyHere;
   if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') return TEXT.cancelled;
   return TEXT.importFailed;
+}
+
+function describeExport(error) {
+  if (String(error?.message ?? '').includes('PRF secret not available')) return TEXT.unsupported;
+  if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') return TEXT.cancelled;
+  return TEXT.exportFailed;
 }
 
 // バックアップのファイル（JSON）。wrap の暗号化された nsec を含む。パスキーがないと開けない
@@ -52,8 +80,14 @@ export function openDelete() {
   patchKeys({ ...CLOSED, sheet: 'delete' });
 }
 
-// シートを閉じる。取り込みの途中なら、まだ何も残っていないので、そのまま捨てる
+// 秘密鍵の書き出し：先に警告を出す。表示は、Face IDで確かめたあと（revealSecret）
+export function openExport() {
+  patchKeys({ ...CLOSED, sheet: 'export', exportStep: 'warn' });
+}
+
+// シートを閉じる。書き出した値も消す。取り込みの途中なら、まだ何も残っていないので、そのまま捨てる
 export function closeSheet() {
+  revealed = null;
   patchKeys({ ...CLOSED });
 }
 
@@ -65,6 +99,10 @@ export function logoutNow() {
 // 貼り付けられた秘密鍵を、新しいパスキーで包む。完了は、バックアップを保存してから
 export function importSecret(text) {
   if (getState().keys.busy) return;
+  if (!passkey.canCreateHere()) {
+    patchKeys({ notice: TEXT.createOnlyHere });
+    return;
+  }
   const secret = parseSecret(text);
   if (!secret) {
     patchKeys({ notice: TEXT.format });
@@ -111,4 +149,40 @@ export function confirmDelete() {
   const keyInfo = passkey.currentKeyInfo();
   if (keyInfo) passkey.forgetAccount(keyInfo);
   leaveAccount();
+}
+
+// 書き出す：Face IDで確かめてから表示する（ガイド）。WebAuthn は、クリックの中で直接呼ぶ
+export function revealSecret() {
+  const keyInfo = passkey.currentKeyInfo();
+  if (!keyInfo || getState().keys.busy) return;
+  patchKeys({ busy: true, notice: '' });
+  passkey.exportSecretHex(keyInfo).then(
+    (hex) => {
+      // 確認の途中でシートを閉じたら、あとから届いた値は使わない
+      if (getState().keys.sheet !== 'export') return;
+      try {
+        revealed = nsecFromHex(hex);
+        patchKeys({ busy: false, exportStep: 'shown' });
+      } catch {
+        patchKeys({ busy: false, notice: TEXT.exportFailed });
+      }
+    },
+    (error) => patchKeys({ busy: false, notice: describeExport(error) }),
+  );
+}
+
+// 画面に出す値（表示のためだけ。状態には入らない）
+export function shownSecret() {
+  return revealed;
+}
+
+// コピーは、ボタンを押したときだけ
+export async function copySecret() {
+  if (revealed === null) return;
+  try {
+    await navigator.clipboard.writeText(revealed);
+    patchKeys({ notice: TEXT.copied });
+  } catch {
+    patchKeys({ notice: TEXT.copyFailed });
+  }
 }

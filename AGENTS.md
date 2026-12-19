@@ -27,10 +27,12 @@ npx @design-intelligence/ghost pull <当てはまるID…>
 - 読み込みの e2e（`tests/e2e/reads.spec.mjs`）は、リレーを `page.routeWebSocket` で代わりに立てて、署名済みのイベントを返します。パスキーの e2e は、起動後の読み込みがつながらないようにしてあります。
 - 鍵の管理（「マイカード › 鍵とセキュリティ」）：ログアウトは `clearCurrentKeyInfo()`（登録簿は残す）。この端末からの削除は `removeKeyInfo(pubkey, credentialId)`（パスキーは消えない）。`clearStoredKeyInfo()` は全部消すので使わない。
 - 既存の秘密鍵の取り込みは wrap（`createPasskey` のあと `importNostrKey`）。バックアップのファイルを保存するまで完了にしない。取り込むまで、鍵はこの端末に残さない。秘密鍵の文字は、読んだあとすぐに入力欄を空にし、画面にも状態にも残さない。
+- 秘密鍵の書き出し（「鍵とセキュリティ」›「秘密鍵を書き出す」）：警告を出してから、Face IDで確認して表示する。表示の前に SDK のキャッシュを消す（`clearAllCachedKeys()`）ので、確認は毎回ある。値は表示のためだけに `app/keys.js` の変数に置き、状態にも保存にも残さない。閉じる・画面を離れる・アプリを隠すと消す。コピーはボタンでだけ行う。
 - 初回の画面には nsec の入力を置かない（取り込みは「鍵とセキュリティ」に置く）。端末に残っている鍵で入るときも、`useAccount()` で今の鍵にする（ログアウトのあとの再ログインで、今の鍵が消えたままにならないように）。
 - Vercel には `.vercelignore` で、テスト・ガイド・AGENTS.md をデプロイしない。反映されたかは、再デプロイのあと `/AGENTS.md` が 404 になるかで確かめる。
 - 実機（iPhone 12 mini など）で見るときは `npm run serve:lan` を使う（同じ Wi-Fi から `http://<このPCのIP>:4180/`）。http なので Service Worker とホーム画面への追加は動かない。表示と操作の確認だけに使う。
 - パスキーは https か localhost でだけ動く（IPアドレスの場所では作れない）。`npm run serve:lan` の http では、初回の画面が「https でつないだときだけ使えます」と出す。実機でパスキーを確かめるには https の場所が要る（場所を決めるのはオーナー）。
+- 新しいパスキーを作ってよいのは、本番のドメイン（`app/origin.js` の `PRODUCTION_HOST`）と localhost だけ（オーナーの決定、2026-12-19）。ほかの場所では作らず、「パスキーは、本番のアドレスでだけ作れます」と出す。rpId は今のホスト名のまま。
 - パスキーの流れは `app/passkey.js`（SDKの操作）と `app/signin.js`（画面の状態）に分ける。起動時の確認は `isPrfSupported()` を使わない。パスキーが1つもない端末では false になり、新しく始める人を止めてしまう。代わりに `getClientCapabilities()` で見て、PRF の不足は作る・開くときに伝える。
 - パスキーの e2e（`tests/e2e/passkey.spec.mjs`）は Chromium の仮想の認証器（CDP の WebAuthn）で動かす。baseURL は `http://localhost:4173`（127.0.0.1 では WebAuthn が使えない）。
 - シートは `<dialog>` と `showModal()` で作る（`components.js` の `sheet()`。開くのは `main.js` の `openSheets()`）。

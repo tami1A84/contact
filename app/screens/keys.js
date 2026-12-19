@@ -105,17 +105,63 @@ function deleteSheet(keyInfo) {
   );
 }
 
+// 秘密鍵の書き出し：警告を出し、Face IDで確認してから表示する。表示は等幅で、コピーと閉じるだけ（ガイド）
+function exportSheet({ step, busy, notice, secret }) {
+  if (step === 'shown' && secret) {
+    return sheet(
+      { labelledBy: 'sheet-title', oncancel: keys.closeSheet },
+      el('h2', { id: 'sheet-title', class: 'sheet__title', text: '秘密鍵' }),
+      el('p', {
+        class: 'sheet__text',
+        text: 'この文字列が、このアカウントの秘密鍵です。安全な場所に保管してください。画面を離れると、表示は消えます。',
+      }),
+      el('p', { class: 'keys-secret', text: secret }),
+      notice ? el('p', { class: 'sheet__notice', role: 'status', text: notice }) : null,
+      el(
+        'div',
+        { class: 'sheet__actions' },
+        el('button', { class: 'button button--primary', type: 'button', onclick: keys.copySecret, text: 'コピー' }),
+        el('button', { class: 'button button--text', type: 'button', onclick: keys.closeSheet, text: '閉じる' }),
+      ),
+    );
+  }
+  return sheet(
+    { labelledBy: 'sheet-title', oncancel: keys.closeSheet },
+    el('h2', { id: 'sheet-title', class: 'sheet__title', text: '秘密鍵を書き出しますか' }),
+    el('p', {
+      class: 'sheet__text',
+      text: '秘密鍵を知った人は、このアカウントを自分のものとして使えます。人に見せたり、メッセージやメモに貼ったりしないでください。',
+    }),
+    el('p', { class: 'sheet__text', text: '表示する前に、Face IDで確認します。' }),
+    notice ? el('p', { class: 'sheet__notice', role: 'status', text: notice }) : null,
+    el(
+      'div',
+      { class: 'sheet__actions' },
+      el('button', {
+        class: 'button button--primary',
+        type: 'button',
+        disabled: busy,
+        text: busy ? 'Face IDで確認しています…' : 'Face IDで確認して表示',
+        onclick: keys.revealSecret,
+      }),
+      el('button', { class: 'button button--text', type: 'button', disabled: busy, onclick: keys.closeSheet, text: 'やめる' }),
+    ),
+  );
+}
+
 export function keysScreen(state) {
   const keyInfo = passkey.currentKeyInfo();
-  const { sheet: open, busy, notice, pending, saved } = state.keys;
+  const { sheet: open, busy, notice, pending, saved, exportStep } = state.keys;
   let sheetNode = null;
   if (open === 'import') sheetNode = importSheet({ busy, notice });
   if (open === 'backup' && pending) sheetNode = backupSheet({ saved, notice });
   if (open === 'delete') sheetNode = deleteSheet(keyInfo);
+  if (open === 'export' && keyInfo) sheetNode = exportSheet({ step: exportStep, busy, notice, secret: keys.shownSecret() });
 
   const rows = [row('秘密鍵を取り込む', keys.openImport)];
   if (keyInfo?.wrapped) rows.push(row('バックアップを保存', keys.saveAccountBackup));
   if (keyInfo) {
+    rows.push(row('秘密鍵を書き出す', keys.openExport));
     rows.push(row('この端末からログアウト', keys.logoutNow));
     rows.push(row('この端末からアカウントを削除', keys.openDelete, true));
   }

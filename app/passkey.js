@@ -1,6 +1,7 @@
 // Nosskey（パスキー）の操作をまとめる。画面は、ここの関数の結果だけを使う（flow.passkey-signin）。
 // 直接モード（createNostrKey）で鍵を作る。秘密鍵の値は、ここから外に出さない。
 import { NosskeyManager, hexToBytes } from './vendor/nostr.js';
+import { canCreatePasskey } from './origin.js';
 
 // パスキーの名前（iCloudキーチェーンの一覧に出る）。SDKの初期値（user@example.com）は使わない
 const PASSKEY_USER = { name: '連絡先', displayName: '連絡先' };
@@ -8,6 +9,15 @@ const IP_ADDRESS = /^\d+(\.\d+){3}$/;
 
 // rpIdはアプリのドメインに固定する。今は実行している場所のホスト名を使う（IPアドレスではパスキーを作れない）
 const RP_ID = location.hostname;
+
+// 新しいパスキーを作ってよいのは、本番のドメインと localhost だけ（オーナーの決定）。作る関数は、ここを通る
+export const NOT_HERE = 'passkey-not-here';
+export function canCreateHere() {
+  return canCreatePasskey(location.hostname);
+}
+function assertCanCreate() {
+  if (!canCreateHere()) throw new Error(NOT_HERE);
+}
 
 let manager = null;
 function nosskey() {
@@ -40,6 +50,7 @@ export async function passkeySupport() {
 
 // 新しく始める：パスキーを作り、その場で鍵を導出する（作ったときのPRFを使い、2回目の確認はない）
 export async function createAccount() {
+  assertCanCreate();
   const credentialId = await nosskey().createPasskey({ user: PASSKEY_USER });
   const keyInfo = await nosskey().createNostrKey(credentialId);
   nosskey().setCurrentKeyInfo(keyInfo);
@@ -65,6 +76,7 @@ export async function openWithPasskey(credentialId) {
 
 // 既存の秘密鍵を、新しいパスキーで包む（wrap）。保存はしない。呼び出し側が、バックアップを保存してから有効にする
 export async function importWithNewPasskey(secretBytes) {
+  assertCanCreate();
   const credentialId = await nosskey().createPasskey({ user: PASSKEY_USER });
   return nosskey().importNostrKey(secretBytes, credentialId);
 }
@@ -97,4 +109,10 @@ export function forgetAccount(keyInfo) {
   if (current?.pubkey === keyInfo.pubkey && current?.credentialId === keyInfo.credentialId) {
     nosskey().clearCurrentKeyInfo();
   }
+}
+
+// 秘密鍵の書き出し（16進）。Face IDを毎回求めるため、キャッシュを消してから呼ぶ（ガイド）。値は、呼び出し側の表示にだけ使う
+export async function exportSecretHex(keyInfo) {
+  nosskey().clearAllCachedKeys();
+  return nosskey().exportNostrKey(keyInfo);
 }
