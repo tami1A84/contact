@@ -19,8 +19,9 @@ export function eventId(event) {
   return bytesToHex(sha256(encoder.encode(serialized)));
 }
 
-// 形が正しく、id と署名が合うものだけ true
-export function isValidEvent(event) {
+// 形が正しく、id が合うものだけ true（署名は見ない）。端末に保存したものを読むときに使う。
+// 署名は、受け取ったときに isValidEvent で確かめてある（読むたびに確かめると、表示が遅れる）
+export function isWellFormed(event) {
   if (!event || typeof event !== 'object') return false;
   if (!isHex64(event.pubkey) || !isHex64(event.id)) return false;
   if (typeof event.sig !== 'string' || !HEX128.test(event.sig)) return false;
@@ -28,7 +29,12 @@ export function isValidEvent(event) {
   if (!Number.isSafeInteger(event.created_at) || event.created_at < 0) return false;
   if (!Array.isArray(event.tags) || !event.tags.every(isStringArray)) return false;
   if (typeof event.content !== 'string') return false;
-  if (eventId(event) !== event.id) return false;
+  return eventId(event) === event.id;
+}
+
+// 形が正しく、id と署名が合うものだけ true
+export function isValidEvent(event) {
+  if (!isWellFormed(event)) return false;
   try {
     return schnorr.verify(hexToBytes(event.sig), hexToBytes(event.id), hexToBytes(event.pubkey));
   } catch {

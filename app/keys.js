@@ -7,6 +7,7 @@ import { nsecFromHex } from './bech32.js';
 import { parseSecret } from './secret.js';
 import { syncAccount } from './sync.js';
 import { replaceHash } from './history.js';
+import { forgetCache } from './cache.js';
 
 export const TEXT = {
   format: '秘密鍵の形ではありません。nsec で始まる文字、または64文字の16進数を貼り付けてください',
@@ -40,9 +41,11 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) hideRevealed();
 });
 
-// この端末で、誰も開いていない状態に戻す（一覧の中身も消す）
+// この端末で、誰も開いていない状態に戻す（一覧の中身も消す）。保存しておいた連絡先も、この鍵の分は消す
 function leaveAccount() {
+  const pubkey = getState().me?.pubkey ?? null;
   revealed = null;
+  if (pubkey) forgetCache(pubkey);
   setState({ me: null, contacts: [], people: [], lists: [], sync: { status: 'idle' }, keys: CLOSED });
   // 履歴は増やさない（終わった画面へ、左スワイプで戻らないように）
   replaceHash('#/welcome', 'none');
