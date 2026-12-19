@@ -2,6 +2,9 @@
 // 仮想の認証器（CDP の WebAuthn）で動かす。秘密鍵は、テストの中だけに置く。
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { schnorr } from '@noble/curves/secp256k1.js';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
+import { hexFromNsec } from '../../app/bech32.js';
 import { keyFromSeed } from '../support/signing.mjs';
 import { forgetThisDevice, keyInfoOf, startAccount, trackErrors, useAuthenticator } from '../support/passkey-helpers.mjs';
 
@@ -154,5 +157,88 @@ test('鍵とセキュリティの画面は、横にはみ出さない（取り�
   expect(await fits()).toBe(true);
   await page.getByRole('button', { name: '既存の鍵を取り込む' }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
+  expect(await fits()).toBe(true);
+});
+
+// 秘密鍵の書き出し：警告を出し、Face IDで確認してから表示する。保存はしない。画面を離れると消える
+async function openExport(page) {
+  await page.getByRole('button', { name: '秘密鍵を書き出す' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('表示する前に、Face IDで確認します');
+  return dialog;
+}
+
+test('秘密鍵を書き出す：Face IDの確認のあとだけ表示し、保存せず、閉じると消える', async ({ page, context }) => {
+  const errors = trackErrors(page);
+  await useAuthenticator(context, page);
+  const account = await startAccount(page);
+  await openKeys(page);
+
+  const dialog = await openExport(page);
+  await expect(page.locator('.keys-secret')).toHaveCount(0);
+
+  await dialog.getByRole('button', { name: 'Face IDで確認して表示' }).click();
+  const nsec = (await dialog.locator('.keys-secret').textContent()) ?? '';
+  expect(nsec).toMatch(/^nsec1/);
+  // 表示された秘密鍵は、このアカウントの鍵
+  const hex = hexFromNsec(nsec);
+  expect(bytesToHex(schnorr.getPublicKey(hexToBytes(hex)))).toBe(account.pubkey);
+  // 端末の情報には残らない
+  const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }));
+  expect(stored).not.toContain(nsec);
+  expect(stored).not.toContain(hex);
+
+  await dialog.getByRole('button', { name: '閉じる' }).click();
+  await expect(page.locator('.keys-secret')).toHaveCount(0);
+  expect(await page.content()).not.toContain(nsec);
+  expect(errors).toEqual([]);
+});
+
+test('秘密鍵を書き出す：画面を離れると、表示した値は消える', async ({ page, context }) => {
+  await useAuthenticator(context, page);
+  await startAccount(page);
+  await openKeys(page);
+
+  const dialog = await openExport(page);
+  await dialog.getByRole('button', { name: 'Face IDで確認して表示' }).click();
+  const nsec = (await dialog.locator('.keys-secret').textContent()) ?? '';
+  expect(nsec).toMatch(/^nsec1/);
+
+  await page.evaluate(() => {
+    location.hash = '#/lists';
+  });
+  await expect(page.getByRole('heading', { name: 'リスト' })).toBeVisible();
+  expect(await page.content()).not.toContain(nsec);
+
+  // 開き直すと、確認の前の画面に戻る
+  await openKeys(page);
+  await openExport(page);
+  await expect(page.locator('.keys-secret')).toHaveCount(0);
+});
+
+test('秘密鍵のコピー：コピーボタンで、表示した値をクリップボードへ入れる', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://localhost:4173' });
+  await useAuthenticator(context, page);
+  await startAccount(page);
+  await openKeys(page);
+
+  const dialog = await openExport(page);
+  await dialog.getByRole('button', { name: 'Face IDで確認して表示' }).click();
+  const nsec = (await dialog.locator('.keys-secret').textContent()) ?? '';
+  await dialog.getByRole('button', { name: 'コピー', exact: true }).click();
+  await expect(dialog).toContainText('コピーしました');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(nsec);
+});
+
+test('秘密鍵の表示は、横にはみ出さない（書き出したシートでも）', async ({ page, context }) => {
+  await useAuthenticator(context, page);
+  await startAccount(page);
+  await openKeys(page);
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+
+  const dialog = await openExport(page);
+  expect(await fits()).toBe(true);
+  await dialog.getByRole('button', { name: 'Face IDで確認して表示' }).click();
+  await expect(dialog.locator('.keys-secret')).toBeVisible();
   expect(await fits()).toBe(true);
 });
