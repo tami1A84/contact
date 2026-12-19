@@ -89,3 +89,12 @@ export function glassCapsule({ text, onMedia = false, onClick }) {
     text,
   );
 }
+
+// シート（下から出る）。<dialog> を showModal() で開く（platform.safari）。開く処理は main.js が行う
+export function sheet({ labelledBy, oncancel }, ...children) {
+  return el(
+    'dialog',
+    { class: 'sheet', 'data-sheet': true, 'aria-labelledby': labelledBy, oncancel },
+    ...children,
+  );
+}

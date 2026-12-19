@@ -112,6 +112,9 @@ h1, h2, p { margin: 0; }
   transition: opacity var(--dur-fast) var(--ease);
 }
 .button:active { opacity: 0.6; }
+/* 処理の最中（Face IDを待つ間）は、押せないことを見た目で伝える */
+.button:disabled,
+.sheet__row:disabled { opacity: 0.4; }
 /* 主ボタンと文字ボタンの文字は本文と同じ色（--label）にそろえる。
    朱の面に黒い文字では 4.5:1 を満たさないので、主ボタンの面は灰色（--surface-pressed）にする */
 .button--primary { background: var(--surface-pressed); color: var(--label); }
@@ -394,8 +397,53 @@ a.cell:active { background: var(--surface-pressed); }
   text-align: center;
 }
 .welcome__title { font: var(--text-display); }
-.welcome__lead { font: var(--text-body); color: var(--label-secondary); }
+.welcome__notice { font: var(--text-body); color: var(--label-secondary); }
 .welcome__actions { display: flex; flex-direction: column; gap: var(--gap-md); width: 100%; margin-top: var(--gap-xl); }
+
+/* ── シート（<dialog>、下から出る） ── */
+.sheet {
+  position: fixed;
+  inset: auto 0 0 0;
+  margin: 0;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  max-height: 80dvh;
+  overflow: auto;
+  padding: var(--gap-lg) calc(var(--inset-page) + var(--safe-right)) calc(var(--gap-lg) + var(--safe-bottom)) calc(var(--inset-page) + var(--safe-left));
+  border: 0;
+  border-radius: var(--radius-surface) var(--radius-surface) 0 0;
+  background: var(--surface);
+  color: var(--label);
+}
+.sheet::backdrop { background: var(--media-scrim); }
+.sheet__title { font: var(--text-title); margin: 0 0 var(--gap-md); }
+.sheet__text,
+.sheet__notice { font: var(--text-body); color: var(--label-secondary); margin: 0 0 var(--gap-md); }
+.sheet__list { display: flex; flex-direction: column; gap: var(--gap-sm); margin-bottom: var(--gap-md); }
+.sheet__row {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-md);
+  width: 100%;
+  min-height: var(--row-min);
+  padding: var(--gap-sm) var(--gap-md);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--bg-grouped);
+  color: var(--label);
+  font: var(--text-headline);
+  text-align: start;
+  transition: background var(--dur-fast) var(--ease);
+}
+.sheet__row:active { background: var(--surface-pressed); }
+.sheet__name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sheet__name--id { font: var(--text-mono); color: var(--label-secondary); }
+.sheet__actions { display: flex; flex-direction: column; gap: var(--gap-md); }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes sheet-up { from { transform: translateY(100%); } }
+  .sheet[open] { animation: sheet-up var(--dur-slow) var(--ease); }
+}
 
 /* ── 画面遷移（View Transitions）：進むときは右から、戻るときは左から ── */
 ::view-transition-group(*) {

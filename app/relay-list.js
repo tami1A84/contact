@@ -1,6 +1,6 @@
 // 相手のリレー一覧（kind:10002、NIP-65）を、インデクサーのリレーに問い合わせて取る。
 // インデクサーは信用しない前提で、受け取ったイベントは id・署名・作者・種類を確かめてから使う。
-import { bytesToHex, hexToBytes, schnorr, sha256 } from './vendor/nostr-verify.js';
+import { bytesToHex, hexToBytes, schnorr, sha256 } from './vendor/nostr.js';
 
 // 関係リストを問い合わせる先（オーナーの指定）
 export const INDEXER_RELAY = 'wss://directory.yabu.me';

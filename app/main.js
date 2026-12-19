@@ -1,7 +1,8 @@
 // 起動と画面の切り替え。ハッシュが変わるたびに画面を組み直し、進む・戻るの向きで遷移を変える。
-import { getState, subscribe } from './store.js';
+import { getState, setState, subscribe } from './store.js';
 import { directionBetween, parseRoute } from './router.js';
 import { hexFromNpub } from './bech32.js';
+import { checkSupport, rememberedMe } from './signin.js';
 import { welcomeScreen } from './screens/welcome.js';
 import { listsScreen } from './screens/lists.js';
 import { contactsScreen } from './screens/contacts.js';
@@ -30,11 +31,13 @@ function buildCard(route, state) {
 }
 
 function build(route, state) {
+  // 鍵がない人には、どの画面のアドレスを開いても初回の画面を出す（一覧などの中身は見せない）
+  if (!state.me && route.name !== 'notFound') return welcomeScreen(state);
   switch (route.name) {
     case 'root':
-      return state.me ? listsScreen(state) : welcomeScreen();
+      return state.me ? listsScreen(state) : welcomeScreen(state);
     case 'welcome':
-      return welcomeScreen();
+      return state.me ? listsScreen(state) : welcomeScreen(state);
     case 'lists':
       return listsScreen(state);
     case 'contacts':
@@ -44,11 +47,18 @@ function build(route, state) {
       return list ? contactsScreen(state, { list }) : notFoundScreen();
     }
     case 'me':
-      return state.me ? cardScreen(state, { profile: state.me, isMe: true, backHref: '#/lists' }) : welcomeScreen();
+      return state.me ? cardScreen(state, { profile: state.me, isMe: true, backHref: '#/lists' }) : welcomeScreen(state);
     case 'card':
       return buildCard(route, state);
     default:
       return notFoundScreen();
+  }
+}
+
+// シートは <dialog> を showModal() で開く（組み直したあとに開き直す）
+function openSheets() {
+  for (const node of app.querySelectorAll('dialog[data-sheet]')) {
+    if (!node.open) node.showModal();
   }
 }
 
@@ -59,6 +69,7 @@ function render(route, direction, { animate }) {
       const { bodyClass, nodes } = build(route, getState());
       document.body.className = bodyClass;
       app.replaceChildren(...nodes);
+      openSheets();
       window.scrollTo(0, direction === 'back' ? (scrollMemory.get(location.hash) ?? 0) : 0);
       currentHash = location.hash;
     } catch (error) {
@@ -77,6 +88,10 @@ function render(route, direction, { animate }) {
   }
 }
 
+// 残っている鍵があれば、初回の画面は出さずに一覧へ（Face IDは求めない）
+const remembered = rememberedMe();
+if (remembered) setState({ me: remembered });
+
 window.addEventListener('hashchange', () => {
   const route = parseRoute(location.hash);
   const direction = directionBetween(currentRoute, route);
@@ -90,7 +105,12 @@ subscribe(() => {
 });
 
 currentRoute = parseRoute(location.hash);
+if (getState().me && (currentRoute.name === 'root' || currentRoute.name === 'welcome')) {
+  history.replaceState(null, '', '#/lists');
+  currentRoute = parseRoute('#/lists');
+}
 render(currentRoute, 'init', { animate: false });
+checkSupport();
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {

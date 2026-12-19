@@ -9,7 +9,8 @@ export default defineConfig({
   fullyParallel: true,
   reporter: [['list']],
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    // パスキーは https か localhost でだけ動く（IPアドレスの場所では作れない）。Chromium では localhost を使う
+    baseURL: 'http://localhost:4173',
     serviceWorkers: 'block',
     trace: 'retain-on-failure',
   },
