@@ -15,3 +15,18 @@ npx @design-intelligence/ghost pull <当てはまるID…>
 - 3画面の見本は `.ghost/materials/example.screens.html` にあります。
 - 変更したら `npx @design-intelligence/ghost review` でチェックを確認してください。
 - ガイドに書かれていない、鍵・署名・公開範囲・フォローリストの書き込みに関わる判断は、実装する前に人間に確認してください。
+
+## 開発（実装の手順）
+
+- 実装の前に `npx @design-intelligence/ghost gather "<やること>"` → `pull <ID…>` でガイドを読む。変更後は `ghost validate` と `ghost review`。
+- 色・角丸・余白・時間は `app/app.css` で `tokens.css` の名前だけを使う。`app/tokens.css` は `.ghost/materials/tokens.css` のコピーなので直接編集しない（`npm run sync:tokens`）。
+- アイコンは `npm run icons` で作り直す（Chromium で描画。`CHROMIUM_PATH` で実行ファイルを指定）。
+- 署名の確認に使う `app/vendor/nostr.js` は `npm run vendor` で作り直す（元は `scripts/vendor.entry.mjs`。依存は `@noble/curves`、`@noble/hashes`、`nosskey-sdk` で、どれも devDependencies）。`app/relay-list.js` はリレー一覧を、id と署名を確かめてから使う。
+- 実機（iPhone 12 mini など）で見るときは `npm run serve:lan` を使う（同じ Wi-Fi から `http://<このPCのIP>:4180/`）。http なので Service Worker とホーム画面への追加は動かない。表示と操作の確認だけに使う。
+- パスキーは https か localhost でだけ動く（IPアドレスの場所では作れない）。`npm run serve:lan` の http では、初回の画面が「https でつないだときだけ使えます」と出す。実機でパスキーを確かめるには https の場所が要る（場所を決めるのはオーナー）。
+- パスキーの流れは `app/passkey.js`（SDKの操作）と `app/signin.js`（画面の状態）に分ける。起動時の確認は `isPrfSupported()` を使わない。パスキーが1つもない端末では false になり、新しく始める人を止めてしまう。代わりに `getClientCapabilities()` で見て、PRF の不足は作る・開くときに伝える。
+- パスキーの e2e（`tests/e2e/passkey.spec.mjs`）は Chromium の仮想の認証器（CDP の WebAuthn）で動かす。baseURL は `http://localhost:4173`（127.0.0.1 では WebAuthn が使えない）。
+- シートは `<dialog>` と `showModal()` で作る（`components.js` の `sheet()`。開くのは `main.js` の `openSheets()`）。
+- テストは `npm test`（単体＋Playwright、Chromium で iPhone の表示幅）。WebKit はこのホストでは起動できないので、Safari 固有の確認（View Transitions、ガラス、入力欄の拡大）は実機で行う。
+- 詳細画面のアクションボタン（メッセージ・Zap・共有・ノート）は見た目だけにして、機能は付けない。Zap は黄色にせず、ほかのボタンと同じ色にする（`--zap` は使わない）。
+- 鍵・署名・公開範囲・フォローリストの書き込みは、ガイドに書かれていない判断を実装する前に人間に確認する。

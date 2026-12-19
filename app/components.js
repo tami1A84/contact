@@ -1,0 +1,100 @@
+// 画面の部品：アバター、上部のナビゲーション、ガラスのボタン。
+import { el, icon } from './dom.js';
+import { avatarTransitionName, displayName, hueFromPubkey, httpsUrl, initialOf } from './format.js';
+
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// 写真がないとき（または読み込みに失敗したとき）は、公開鍵から決めた色の円と頭文字
+export function avatar(profile, { size = 'row', transition = false } = {}) {
+  const name = displayName(profile);
+  const vt = transition && !reduceMotion() ? avatarTransitionName(profile.pubkey) : undefined;
+  const fallback = () => {
+    const node = el('span', {
+      class: `avatar avatar--${size} avatar--fallback`,
+      vars: { '--h': hueFromPubkey(profile.pubkey) },
+      'aria-hidden': 'true',
+      text: initialOf(name),
+    });
+    if (vt) node.style.viewTransitionName = vt;
+    return node;
+  };
+  const picture = httpsUrl(profile.picture);
+  if (!picture) return fallback();
+  const img = el('img', {
+    class: `avatar avatar--${size}`,
+    src: picture,
+    alt: '',
+    loading: 'lazy',
+    decoding: 'async',
+  });
+  img.referrerPolicy = 'no-referrer';
+  img.addEventListener('error', () => img.replaceWith(fallback()), { once: true });
+  if (vt) img.style.viewTransitionName = vt;
+  return img;
+}
+
+export function nav({ start = null, title = '', end = null } = {}) {
+  return el(
+    'header',
+    { class: 'nav' },
+    start ?? el('span', { class: 'nav__slot' }),
+    title ? el('h1', { class: 'nav__title', text: title }) : el('span', { class: 'nav__slot' }),
+    end ?? el('span', { class: 'nav__slot' }),
+  );
+}
+
+const NOTICE_KEY = 'contacts.home-notice-dismissed';
+
+// ブラウザのタブで開いている人だけに、ホーム画面への追加を一度だけ案内する（platform.safari）
+export function homeScreenNotice() {
+  if (window.navigator.standalone === true || !window.matchMedia('(display-mode: browser)').matches) return null;
+  try {
+    if (localStorage.getItem(NOTICE_KEY)) return null;
+  } catch {
+    // 保存できない環境では、案内を出すだけにする
+  }
+  const notice = el(
+    'aside',
+    { class: 'notice', role: 'note' },
+    el('p', { text: 'Safariの共有メニューから「ホーム画面に追加」すると、データが消えにくくなります。' }),
+    el('button', {
+      class: 'button button--text',
+      type: 'button',
+      onclick: () => {
+        try {
+          localStorage.setItem(NOTICE_KEY, '1');
+        } catch {
+          // 次に開いたときも案内が出るだけ
+        }
+        notice.remove();
+      },
+    }, '閉じる'),
+  );
+  return notice;
+}
+
+export function glassCircle({ icon: name, label, href, onMedia = false, onClick }) {
+  const attrs = {
+    class: `glass glass--circle${onMedia ? ' glass--on-media' : ''}`,
+    'aria-label': label,
+  };
+  if (href) return el('a', { ...attrs, href }, icon(name));
+  return el('button', { ...attrs, type: 'button', onclick: onClick }, icon(name));
+}
+
+export function glassCapsule({ text, onMedia = false, onClick }) {
+  return el(
+    'button',
+    { class: `glass glass--capsule${onMedia ? ' glass--on-media' : ''}`, type: 'button', onclick: onClick },
+    text,
+  );
+}
+
+// シート（下から出る）。<dialog> を showModal() で開く（platform.safari）。開く処理は main.js が行う
+export function sheet({ labelledBy, oncancel }, ...children) {
+  return el(
+    'dialog',
+    { class: 'sheet', 'data-sheet': true, 'aria-labelledby': labelledBy, oncancel },
+    ...children,
+  );
+}

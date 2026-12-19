@@ -1,0 +1,261 @@
+import { expect, test } from '@playwright/test';
+import { npubFromHex } from '../../app/bech32.js';
+
+const hex = (ch) => ch.repeat(64);
+const ME = {
+  pubkey: hex('1'),
+  display_name: 'なまえ',
+  nip05: 'me@example.com',
+  lud16: 'me@example.com',
+  about: '自分の自己紹介です。',
+};
+const ALICE = {
+  pubkey: hex('a'),
+  display_name: 'Alice Example',
+  name: 'alice',
+  nip05: 'alice@example.com',
+  lud16: 'alice@getalby.com',
+  website: 'https://example.com/alice',
+  about: 'Nostrで静かに暮らしています。\n週末は写真を撮ります。',
+  picture: 'https://example.invalid/alice.png',
+};
+const KOSHIAN = { pubkey: hex('b'), name: 'こしあん' };
+const ANKLE = { pubkey: hex('c'), display_name: 'ankle' };
+const XSS_NAME = '<img src=x onerror=window.__pwned=1>';
+const XSS = { pubkey: hex('d'), display_name: XSS_NAME };
+const CONTACTS = [ALICE, KOSHIAN, ANKLE, XSS];
+const LISTS = [
+  { d: 'devs', title: '開発者', isPrivate: false, pubkeys: [hex('a'), hex('c')] },
+  { d: 'family', title: '家族', isPrivate: true, pubkeys: [] },
+];
+const ACTION_LABELS = ['メッセージ', 'Zap', '共有', 'ノート'];
+
+function trackErrors(page) {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  return errors;
+}
+
+async function seed(page, state) {
+  await page.evaluate(async (next) => {
+    const { setState } = await import('/app/store.js');
+    setState(next);
+  }, state);
+}
+
+async function open(page, hash, state = { me: ME, contacts: CONTACTS, lists: LISTS }) {
+  await page.goto('/');
+  await seed(page, state);
+  await page.goto(`/${hash}`);
+}
+
+test.beforeEach(async ({ page }) => {
+  // 写真のURLは外に出さず、画像ファイルで応答する
+  await page.route('https://example.invalid/**', (route) =>
+    route.fulfill({ path: 'icons/icon-512.png', contentType: 'image/png' }),
+  );
+});
+
+test('初回は「パスキーで始める」と「パスキーでログイン」だけを出す', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: '連絡先', level: 1 })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'パスキーで始める' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'パスキーでログイン' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('初回の文字は本文と同じ色（朱の文字にしない）', async ({ page }) => {
+  await page.goto('/');
+  const bodyColor = await page.evaluate(() => getComputedStyle(document.body).color);
+  for (const name of ['パスキーで始める', 'パスキーでログイン']) {
+    const color = await page.getByRole('button', { name, exact: true }).evaluate((node) => getComputedStyle(node).color);
+    expect(color, name).toBe(bodyColor);
+  }
+});
+
+test('リスト画面：すべての連絡先の件数と、公開・自分だけの見出し', async ({ page }) => {
+  const errors = trackErrors(page);
+  await open(page, '#/lists');
+  await expect(page.getByRole('heading', { name: 'リスト' })).toBeVisible();
+  await expect(page.locator('a.cell', { hasText: 'すべての連絡先' }).locator('.cell__value')).toHaveText('4');
+  await expect(page.getByText('公開リスト')).toBeVisible();
+  await expect(page.getByText('自分だけ')).toBeVisible();
+  await expect(page.getByText('開発者')).toBeVisible();
+  await expect(page.getByText('家族')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('連絡先の一覧：マイカードが先頭、残りは名前の順', async ({ page }) => {
+  const errors = trackErrors(page);
+  await open(page, '#/contacts');
+  await expect(page.locator('.row--mycard .row__title')).toHaveText('なまえ');
+  const names = await page.locator('section > .row .row__title').allTextContents();
+  const expected = names.slice().sort(new Intl.Collator('ja', { sensitivity: 'base', numeric: true }).compare);
+  expect(names).toEqual(expected);
+  expect(names).toHaveLength(4);
+  expect(errors).toEqual([]);
+});
+
+test('他人の名前は文字として出し、HTMLとして解釈しない', async ({ page }) => {
+  const errors = trackErrors(page);
+  await open(page, '#/contacts');
+  await expect(page.getByText(XSS_NAME)).toBeVisible();
+  await expect(page.locator('img[src="x"]')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+  expect(errors).toEqual([]);
+});
+
+test('検索は手元の連絡先を絞り込み、マイカードは隠す', async ({ page }) => {
+  await open(page, '#/contacts');
+  const search = page.getByRole('searchbox', { name: '連絡先を検索' });
+  await search.fill('ankle');
+  await expect(page.locator('section > .row')).toHaveCount(1);
+  await expect(page.locator('.row--mycard')).toHaveCount(0);
+  await search.fill('zzz-no-match');
+  await expect(page.getByText('一致する連絡先はありません')).toBeVisible();
+});
+
+test('連絡先カード：アクションは4つ、色はそろえる（Zapだけ黄色にしない）', async ({ page }) => {
+  const errors = trackErrors(page);
+  await open(page, `#/p/${npubFromHex(ALICE.pubkey)}`);
+  await expect(page.getByRole('heading', { name: 'Alice Example' })).toBeVisible();
+  const styles = [];
+  for (const label of ACTION_LABELS) {
+    const style = await page.getByRole('button', { name: label, exact: true }).evaluate((node) => {
+      const computed = getComputedStyle(node);
+      const icon = getComputedStyle(node.querySelector('svg'));
+      return { color: computed.color, background: computed.backgroundColor, stroke: icon.stroke };
+    });
+    styles.push(style);
+  }
+  for (const style of styles) expect(style).toEqual(styles[0]);
+  expect(styles[0].color).not.toMatch(/242, 181, 68|183, 121, 31/);
+  expect(errors).toEqual([]);
+});
+
+test('アクションボタンには機能がない：押しても画面も移動も開かない', async ({ page }) => {
+  await open(page, `#/p/${npubFromHex(ALICE.pubkey)}`);
+  let popups = 0;
+  page.on('popup', () => (popups += 1));
+  const before = page.url();
+  for (const label of ACTION_LABELS) {
+    await page.getByRole('button', { name: label, exact: true }).click();
+  }
+  await expect(page).toHaveURL(before);
+  expect(popups).toBe(0);
+});
+
+test('連絡先カード：本文・リスト・ウェブサイトを出し、https 以外はリンクにしない', async ({ page }) => {
+  await open(page, `#/p/${npubFromHex(ALICE.pubkey)}`, {
+    me: ME,
+    contacts: [{ ...ALICE, website: 'javascript:alert(1)' }],
+    lists: [LISTS[0]],
+  });
+  await expect(page.getByText('Nostrで静かに暮らしています。')).toBeVisible();
+  await expect(page.getByText('開発者', { exact: true })).toBeVisible();
+  await expect(page.locator('a[href^="javascript:"]')).toHaveCount(0);
+});
+
+test('Zapは、lud16がないとき押せない見た目にする（機能は付けない）', async ({ page }) => {
+  await open(page, `#/p/${npubFromHex(ANKLE.pubkey)}`, { me: ME, contacts: [ANKLE], lists: [] });
+  const zap = page.getByRole('button', { name: 'Zap', exact: true });
+  await expect(zap).toHaveAttribute('aria-disabled', 'true');
+  expect(await zap.evaluate((node) => getComputedStyle(node).opacity)).toBe('0.4');
+  await page.goto(`/#/p/${npubFromHex(ALICE.pubkey)}`);
+  await seed(page, { me: ME, contacts: [ALICE], lists: [] });
+  await expect(zap).toHaveAttribute('aria-disabled', 'false');
+  expect(await zap.evaluate((node) => getComputedStyle(node).opacity)).toBe('1');
+  await expect(page.locator('[aria-disabled="true"]')).toHaveCount(0);
+});
+
+test('自分のカード：共有とQRコードだけを出す', async ({ page }) => {
+  await open(page, '#/me');
+  await expect(page.getByRole('button', { name: '共有', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'QRコード', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'メッセージ', exact: true })).toHaveCount(0);
+});
+
+test('見つからない連絡先は、その旨を伝える', async ({ page }) => {
+  await open(page, `#/p/${npubFromHex(hex('e'))}`);
+  await expect(page.getByText('この連絡先は見つかりません')).toBeVisible();
+});
+
+test('ビューポートは拡大を禁止しない（viewport-fit=cover のみ）', async ({ page }) => {
+  await page.goto('/');
+  const content = await page.locator('meta[name="viewport"]').getAttribute('content');
+  expect(content).toContain('viewport-fit=cover');
+  expect(content).not.toMatch(/user-scalable=no|maximum-scale/);
+});
+
+test('どの画面も横にはみ出さない', async ({ page }) => {
+  const routes = ['#/lists', '#/contacts', `#/p/${npubFromHex(ALICE.pubkey)}`, '#/me'];
+  for (const hash of routes) {
+    await open(page, hash);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, hash).toBeLessThanOrEqual(0);
+  }
+});
+
+test('アバターは、画面遷移の名前を付ける（動きを減らす設定では付けない）', async ({ page }) => {
+  await open(page, '#/contacts');
+  const name = await page.locator('section > .row').first().locator('.avatar').evaluate((node) => node.style.viewTransitionName);
+  expect(name).toMatch(/^avatar-[0-9a-f]{8}$/);
+});
+
+test.describe('動きを減らす設定', () => {
+  test.use({ reducedMotion: 'reduce' });
+  test('アバターに画面遷移の名前を付けない', async ({ page }) => {
+    await open(page, '#/contacts');
+    const name = await page.locator('section > .row').first().locator('.avatar').evaluate((node) => node.style.viewTransitionName);
+    expect(name).toBe('');
+  });
+});
+
+test('ブラウザのタブで開いたときは、一覧の最下部に一度だけ案内する', async ({ page }) => {
+  await open(page, '#/contacts');
+  const notice = page.locator('aside.notice');
+  await expect(notice).toBeVisible();
+  await notice.getByRole('button', { name: '閉じる' }).click();
+  await expect(notice).toHaveCount(0);
+  // 状態はまだ保存していないので、再読み込みのあとに入れ直す
+  await page.reload();
+  await seed(page, { me: ME, contacts: CONTACTS, lists: LISTS });
+  await expect(page.locator('section > .row').first()).toBeVisible();
+  await expect(page.locator('aside.notice')).toHaveCount(0);
+});
+
+test('自己紹介の中のhttpsのURLだけリンクになる', async ({ page }) => {
+  const about = 'サイトは https://example.com/profile です。javascript:alert(1)';
+  await open(page, `#/p/${npubFromHex(ALICE.pubkey)}`, {
+    me: ME,
+    contacts: [{ ...ALICE, about }],
+    lists: [],
+  });
+  await expect(page.locator('a[href="https://example.com/profile"]')).toHaveCount(1);
+  await expect(page.locator('a[href^="javascript:"]')).toHaveCount(0);
+  await expect(page.getByText('javascript:alert(1)')).toBeVisible();
+});
+
+// リレー一覧の署名（テスト用の鍵で作ったもの）。ブラウザに入れた vendor の検証が、Node と同じ結果になるかを見る
+const RELAY_LIST_EVENT = {"id":"5ad215e880f2ffea38427b852ccd3799511522a38e004927b764566ea82671d8","pubkey":"4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa","created_at":1700000000,"kind":10002,"tags":[["r","wss://a.example.com","read"]],"content":"","sig":"abaac94157f1ff56f8dbea190436cff9407a7d5ee08d91709b651bda4bb5ee8ce74f33c3bc3f2ba1a99da06bd3c8a62b0537f417f54bbc39ed899763ee9f3d58"};
+
+test('リレー一覧の署名は、ブラウザでも同じように確かめられる', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async (event) => {
+    const { isValidRelayListEvent, latestRelayList } = await import('/app/relay-list.js');
+    return {
+      valid: isValidRelayListEvent(event, event.pubkey),
+      tampered: isValidRelayListEvent({ ...event, content: 'x' }, event.pubkey),
+      list: latestRelayList([event], event.pubkey),
+    };
+  }, RELAY_LIST_EVENT);
+  expect(result).toEqual({
+    valid: true,
+    tampered: false,
+    list: { createdAt: 1700000000, read: ['wss://a.example.com/'], write: [] },
+  });
+});

@@ -1,0 +1,24 @@
+{
+  "name": "contacts-web-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "「連絡先」: iPhone Safari（ホーム画面のWebアプリ）向けの Nostr 連絡先クライアント",
+  "scripts": {
+    "sync:tokens": "cp .ghost/materials/tokens.css app/tokens.css",
+    "icons": "node scripts/make-icons.mjs",
+    "serve": "node tests/serve.mjs",
+    "test:unit": "node --test tests/unit/",
+    "test:e2e": "playwright test",
+    "test": "npm run test:unit && npm run test:e2e",
+    "vendor": "esbuild scripts/vendor.entry.mjs --bundle --format=esm --target=es2020 --minify --legal-comments=inline --outfile=app/vendor/nostr.js",
+    "serve:lan": "HOST=0.0.0.0 PORT=4180 node tests/serve.mjs"
+  },
+  "devDependencies": {
+    "@noble/curves": "2.5.1",
+    "@noble/hashes": "2.5.1",
+    "@playwright/test": "1.64.1",
+    "esbuild": "0.28.2",
+    "nosskey-sdk": "0.3.1"
+  }
+}

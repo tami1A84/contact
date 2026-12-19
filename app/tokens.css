@@ -1,0 +1,146 @@
+/* 「連絡先」デザイントークン。スタイルはこのカスタムプロパティだけで書く。
+   色・角丸・余白・時間を直接書かない。値を変えるときはこのファイルだけを編集する。
+   ライト／ダークは prefers-color-scheme で自動的に切り替わる。 */
+
+:root {
+  color-scheme: light dark;
+
+  /* ── 色：地と面 ───────────────────────── */
+  --bg-plain: #FFFFFF;          /* 一覧画面（連絡先）の地 */
+  --bg-grouped: #F4F4F7;        /* グループ化したリスト画面（リスト）の地 */
+  --surface: #FFFFFF;           /* グループ化した行の面 */
+  --surface-pressed: #E9E9EE;   /* 押している行 */
+
+  /* ── 色：文字 ─────────────────────────── */
+  --label: #111114;             /* 主要な文字 */
+  --label-secondary: #6B6B73;   /* 補足（「マイカード」、件数）。白の上で5.3:1 */
+  --label-tertiary: #A3A3AB;    /* プレースホルダー。飾り専用で、情報は載せない */
+  --label-on-tint: #FFFFFF;     /* 朱の塗りの上の文字 */
+
+  /* ── 色：線 ───────────────────────────── */
+  --separator: rgba(60, 60, 67, 0.18);   /* ヘアライン（0.5px） */
+
+  /* ── 色：アクセント（朱）。ブランド色はこの1つだけ ── */
+  --tint: #C8401A;              /* 白の上で5.0:1、--bg-grouped の上で4.55:1 */
+  --tint-pressed: #A8340F;
+
+  /* ── 色：意味を持つ色。意味があるときだけ使う ── */
+  --destructive: #D70015;       /* 削除、フォロー解除 */
+  --verified: #1B7D44;          /* NIP-05 の検証に成功 */
+  --zap: #B7791F;               /* Zapボタンのアイコンだけ。ブランド色ではない */
+
+  /* ── アバターの代わりに出す色（写真がないとき） ── */
+  --avatar-fallback-l: 56%;     /* HSLの明度。白い頭文字が大きな文字として3:1以上になる */
+  --avatar-fallback-s: 28%;     /* HSLの彩度 */
+  --avatar-fallback-fg: #FFFFFF;
+
+  /* ── ガラス素材：浮いて操作するもの専用（foundation.glass） ── */
+  --glass-fill: rgba(255, 255, 255, 0.62);
+  --glass-filter: blur(20px) saturate(180%);
+  --glass-edge: inset 0 0 0 0.5px rgba(255, 255, 255, 0.75),
+                inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --glass-shadow: 0 6px 20px rgba(0, 0, 0, 0.10), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  --glass-fill-on-media: rgba(255, 255, 255, 0.18);  /* 連絡先カードのぼかし背景の上 */
+  --glass-fallback: #F7F7FA;    /* ガラスが使えない、または透明度を下げたいとき */
+
+  /* ── 連絡先カード（アバターをぼかした背景の上）。ライト・ダーク共通 ── */
+  --media-blur: blur(64px) saturate(140%);  /* 背景にするアバター画像に使う。UIには使わない */
+  --media-scrim: rgba(0, 0, 0, 0.5);        /* 白い文字を読めるようにする暗い膜。白い写真でも名前が3.9:1 */
+  --media-fallback: #3A3A40;                /* アバターがないときの背景 */
+  --surface-on-media: rgba(0, 0, 0, 0.22);   /* 項目カード。ぼかさず、暗い色を重ねるだけ。白い文字で6:1 */
+  --label-on-media: #FFFFFF;
+  --label-secondary-on-media: rgba(255, 255, 255, 0.8);   /* 項目カードの上で4.5:1 */
+
+  /* ── 文字。基準サイズはDynamic Type（-apple-system-body）に従う ── */
+  --font-ui: system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+  --font-mono: ui-monospace, Menlo, monospace;
+  --text-display: 700 1.75rem/1.2 var(--font-ui);   /* 連絡先カードの名前 */
+  --text-headline: 600 1rem/1.3 var(--font-ui);     /* ナビゲーションのタイトル、ボタン */
+  --text-title: 600 1.0625rem/1.3 var(--font-ui);   /* マイカードの名前 */
+  --text-body: 400 1rem/1.45 var(--font-ui);        /* 行の名前、本文 */
+  --text-label: 400 0.8125rem/1.35 var(--font-ui);  /* 項目ラベル、補足、件数 */
+  --text-section: 600 0.8125rem/1.3 var(--font-ui); /* セクション見出し、索引 */
+  --text-mono: 400 0.875rem/1.4 var(--font-mono);   /* npub、リレーURL */
+
+  /* ── 余白は5段 ───────────────────────────── */
+  --gap-xs: 4px;
+  --gap-sm: 8px;
+  --gap-md: 12px;
+  --gap-lg: 16px;
+  --gap-xl: 24px;
+  --inset-page: 16px;           /* 画面の左右の余白（セーフエリアに足す） */
+
+  /* ── 角丸は2つの役割 ──────────────────────── */
+  --radius-control: 9999px;     /* 押せるもの：カプセル、円 */
+  --radius-surface: 26px;       /* 入れ物：グループ化した行の面、項目カード */
+
+  /* ── サイズ ───────────────────────────── */
+  --hit-min: 44px;              /* 押せる領域の最小サイズ */
+  --nav-button: 44px;           /* 戻る、編集などの円・カプセルの高さ */
+  --action-button: 60px;        /* 連絡先カードのアクションボタン */
+  --search-bar: 48px;
+  --row-min: 60px;              /* 連絡先の行 */
+  --row-compact: 52px;          /* リスト画面の行 */
+  --avatar-row: 44px;
+  --avatar-card: 220px;         /* 連絡先カード上部の大きいアバター */
+  --avatar-inline: 40px;
+
+  /* ── モーション：時間は3つ、イージングは1つ ── */
+  --dur-fast: 120ms;            /* 押したときの反応 */
+  --dur-normal: 240ms;          /* 表示・非表示、小さな状態変化 */
+  --dur-slow: 420ms;            /* 画面遷移、シート。空間的な移動 */
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);   /* 跳ねずに減速して止まる */
+
+  /* ── セーフエリア ─────────────────────────── */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-plain: #000000;
+    --bg-grouped: #000000;
+    --surface: #1C1C1F;
+    --surface-pressed: #2C2C30;
+    --label: #F5F5F7;
+    --label-secondary: #9A9AA2;   /* --surface の上で6.1:1 */
+    --label-tertiary: #5E5E66;
+    --label-on-tint: #111114;     /* 明るい朱の上は黒い文字 */
+    --separator: rgba(84, 84, 88, 0.6);
+    --tint: #FF7A4D;              /* --surface の上で6.6:1 */
+    --tint-pressed: #E8663B;
+    --destructive: #FF453A;
+    --verified: #3DD68C;
+    --zap: #F2B544;
+    --avatar-fallback-l: 38%;
+    --glass-fill: rgba(40, 40, 44, 0.55);
+    --glass-edge: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14),
+                  inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    --glass-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+    --glass-fallback: #2A2A2E;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --separator: rgba(60, 60, 67, 0.45);
+    --glass-fill: var(--glass-fallback);
+    --glass-filter: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-fill: var(--glass-fallback);
+    --glass-fill-on-media: var(--glass-fallback);
+    --glass-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-slow: var(--dur-normal);
+  }
+}
