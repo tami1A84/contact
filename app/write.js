@@ -5,6 +5,7 @@
 import { isHex64, isValidEvent, newest } from './events.js';
 import { LIST_KIND } from './read-model.js';
 import { CONTACTS_KIND, planFollowWrite, planListWrite } from './list-write.js';
+import { PROFILE_KIND, planProfileWrite } from './profile-write.js';
 import { FALLBACK_RELAY, INDEXER_RELAY, normalizeRelayUrl } from './relay-list.js';
 
 // 画面に出す理由（オーナーの指定：インデクサーには書かない。読むときは、相手の一覧に従う）
@@ -14,6 +15,9 @@ export const TEXT = Object.freeze({
   'no-latest': 'リレーに今の一覧が見つからなかったので、書き込みませんでした。開き直してから、もう一度お試しください',
   'bad-key': '公開鍵の形ではありません',
   'bad-id': 'リストの場所が分かりません',
+  'no-profile': 'リレーにマイカードが見つからなかったので、書き込みませんでした。開き直してから、もう一度お試しください',
+  'bad-profile': 'マイカードの中身を読めなかったので、書き込みませんでした。開き直してから、もう一度お試しください',
+  'bad-field': '入れた内容に、形の違う項目があります',
   'bad-title': 'リストの名前を入れてください',
   self: 'ご自分は、連絡先に入れられません',
   'too-many': 'これ以上は入れられません（5000人まで）',
@@ -41,6 +45,14 @@ export function writeUrls(route) {
   return [...new Set(urls)];
 }
 
+// マイカード（kind:0）の最新を探す先：読み先と書き先（読み込み account.js と同じ）。インデクサーは含めない。
+// 書き先にだけ無い最新を見落として、ほかの項目を消さないため（2026-12-19、ご自身の一覧を読み先と書き先の両方から読む）
+export function profileReadUrls(route) {
+  const indexer = normalizeRelayUrl(INDEXER_RELAY);
+  const urls = [...(route?.read ?? []), ...writeUrls(route)].map(normalizeRelayUrl).filter((url) => url && url !== indexer);
+  return [...new Set(urls)];
+}
+
 const fail = (reason, extra = {}) => ({ ok: false, reason, ...extra });
 const isCancel = (error) => error?.name === 'NotAllowedError' || error?.name === 'AbortError';
 
@@ -48,7 +60,21 @@ const isCancel = (error) => error?.name === 'NotAllowedError' || error?.name ===
 function isBase(event, { type, author, d }) {
   if (event?.pubkey !== author) return false;
   if (type === 'follow') return event.kind === CONTACTS_KIND;
+  if (type === 'profile') return event.kind === PROFILE_KIND;
   return event.kind === LIST_KIND && event.tags.find((tag) => tag[0] === 'd')?.[1] === d;
+}
+
+// 読むときの条件（種類と作者、リストなら d）
+function filterFor(type, author, d) {
+  if (type === 'list') return { kinds: [LIST_KIND], authors: [author], '#d': [d] };
+  if (type === 'profile') return { kinds: [PROFILE_KIND], authors: [author] };
+  return { kinds: [CONTACTS_KIND], authors: [author] };
+}
+
+function planFor(type, input) {
+  if (type === 'list') return planListWrite(input);
+  if (type === 'profile') return planProfileWrite(input);
+  return planFollowWrite(input);
 }
 
 // 署名されたものが、作った下書きと同じか（作者・種類・時刻・タグ・内容）。違えば送らない
@@ -75,19 +101,15 @@ async function apply(request, deps) {
 
   const route = await deps.route(author);
   const urls = writeUrls(route);
-  const filter =
-    type === 'list' ? { kinds: [LIST_KIND], authors: [author], '#d': [change.d] } : { kinds: [CONTACTS_KIND], authors: [author] };
-  const { events, reached } = await deps.query(urls, [filter]);
+  const readUrls = type === 'profile' ? profileReadUrls(route) : urls;
+  const { events, reached } = await deps.query(readUrls, [filterFor(type, author, change.d)]);
   if (reached === 0) return fail('no-read');
 
   const latest = newest(events.filter((event) => isBase(event, { type, author, d: change.d })));
-  if (latest === null && expectExisting) return fail('no-latest');
+  // マイカードが無いときは、planProfileWrite が断る（マイカードを作るのは、今回は対象外）
+  if (latest === null && expectExisting && type !== 'profile') return fail('no-latest');
 
-  const now = deps.now();
-  const plan =
-    type === 'list'
-      ? planListWrite({ latest, me: author, change, now, confirmed })
-      : planFollowWrite({ latest, me: author, change, now, confirmed });
+  const plan = planFor(type, { latest, me: author, change, now: deps.now(), confirmed });
   if (!plan.ok) return plan;
   if (!plan.changed) return { ok: true, changed: false };
 

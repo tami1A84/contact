@@ -16,7 +16,7 @@ import { isHex64 } from './events.js';
 import { cleanLine } from './format.js';
 
 const PUBLIC_NOTICE_KEY = 'contacts.public-notice-shown';
-const CLOSED = Object.freeze({ sheet: null, pubkey: null, notice: '', shrink: null });
+const CLOSED = Object.freeze({ sheet: null, pubkey: null, listId: null, notice: '', shrink: null });
 const TEXT = Object.freeze({
   badPerson: 'Nostr ID（npub1…）か、公開鍵（64文字の16進数）を入れてください',
   needName: 'リストの名前を入れてください',
@@ -24,6 +24,7 @@ const TEXT = Object.freeze({
   notIn: 'この人は、連絡先に入っていません',
   listAlready: 'この人は、すでにこのリストに入っています',
   listNotIn: 'この人は、このリストに入っていません',
+  sameName: '名前は変わりません',
 });
 
 // 入力欄の文字。公開される情報なので状態には入れず、入力のたびに覚えるだけ（入力のたびに組み直さない）
@@ -78,13 +79,22 @@ export function openNewList() {
   patchWrite({ ...CLOSED, sheet: 'newList' });
 }
 
+// リストの名前を変える。開くときは、今の名前を入れておく（公開リストだけ）
+export function openRename(d) {
+  const list = getState().lists.find((l) => l.d === d && !l.isPrivate);
+  if (!list) return;
+  draft = list.title;
+  retry = null;
+  patchWrite({ ...CLOSED, sheet: 'rename', listId: d });
+}
+
 // 閉じる。送信中の書き込みは、閉じても続けて送る（結果は、次に開いたシートには出さない）
 export function closeWrite() {
   draft = '';
   retry = null;
   const current = writeNow();
   if (current.sheet === null && current.shrink === null && current.notice === '') return;
-  patchWrite({ sheet: null, pubkey: null, notice: '', shrink: null });
+  patchWrite({ sheet: null, pubkey: null, listId: null, notice: '', shrink: null });
 }
 
 export function cancelShrink() {
@@ -287,6 +297,40 @@ export function submitNewList() {
     apply: () => setState({ lists: [...getState().lists, { d, title, isPrivate: false, pubkeys: [] }] }),
     undo: () => setState({ lists: getState().lists.filter((list) => list.d !== d) }),
     noChange: '',
+    onSaved: () => {
+      closeWrite();
+      syncAccount();
+    },
+  });
+}
+
+// リストの名前を変える（名前だけ。中の人はそのまま残す）。名前が同じなら、送らずに伝える
+export function submitRename() {
+  const { listId } = writeNow();
+  const list = getState().lists.find((l) => l.d === listId && !l.isPrivate);
+  if (!list) {
+    patchWrite({ notice: reasonText({ reason: 'bad-id' }) });
+    return;
+  }
+  const title = cleanLine(draft, 80);
+  if (!title) {
+    patchWrite({ notice: TEXT.needName });
+    return;
+  }
+  if (title === list.title) {
+    patchWrite({ notice: TEXT.sameName });
+    return;
+  }
+  const { d } = list;
+  const before = list.title;
+  const setTitle = (name) => setState({ lists: getState().lists.map((l) => (l.d === d ? { ...l, title: name } : l)) });
+  commit({
+    pending: { kind: 'rename', d },
+    request: { type: 'list', change: { d, title }, expectExisting: true },
+    label: 'リスト',
+    apply: () => setTitle(title),
+    undo: () => setTitle(before),
+    noChange: TEXT.sameName,
     onSaved: () => {
       closeWrite();
       syncAccount();

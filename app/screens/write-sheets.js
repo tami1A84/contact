@@ -168,9 +168,36 @@ function newListSheet({ pending, notice: message }) {
   );
 }
 
+// リストの名前を変える。名前だけを送る（中の人は、書き込みの中で残す）。開いたときは、今の名前を入れてある
+function renameSheet({ list, pending, notice: message }) {
+  if (!list) {
+    return sheetOf(title('リストが見つかりません'), actionsRow(button({ label: '閉じる', onclick: actions.closeWrite })));
+  }
+  const busy = Boolean(pending);
+  return sheetOf(
+    title('リストの名前を変える'),
+    el('input', {
+      class: 'keys-input',
+      type: 'text',
+      'aria-label': 'リスト名',
+      placeholder: 'リスト名',
+      value: actions.draftText(),
+      autocomplete: 'off',
+      autocorrect: 'off',
+      disabled: busy,
+      oninput: (event) => actions.setDraft(event.currentTarget.value),
+    }),
+    notice(message),
+    actionsRow(
+      button({ label: busy ? '送信中…' : '変える', primary: true, disabled: busy, onclick: actions.submitRename }),
+      button({ label: 'やめる', disabled: busy, onclick: actions.closeWrite }),
+    ),
+  );
+}
+
 // 開いているシートの配列（0か1つ）。main.js が、画面の後ろに足す
 export function writeSheets(state) {
-  const { sheet: open, pubkey, pending, notice: message, shrink } = state.write;
+  const { sheet: open, pubkey, listId, pending, notice: message, shrink } = state.write;
   if (!open || !state.me) return [];
   const profile = pubkey ? (knownPeople(state).get(pubkey) ?? { pubkey }) : null;
   const ctx = {
@@ -194,6 +221,8 @@ export function writeSheets(state) {
       return [removeSheet(ctx)];
     case 'newList':
       return [newListSheet(ctx)];
+    case 'rename':
+      return [renameSheet({ ...ctx, list: state.lists.find((l) => l.d === listId && !l.isPrivate) ?? null })];
     default:
       return [];
   }

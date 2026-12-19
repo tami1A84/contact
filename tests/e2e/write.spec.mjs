@@ -262,3 +262,77 @@ test('ご自身の書き込み用リレー（kind:10002 の write）と yabu.me 
   );
   expect(errors).toEqual([]);
 });
+
+test('リストの名前を変える：「編集」から行を押して変える。中の人は残り、読み直しても残る。同じ名前では送らない', async ({
+  page,
+  context,
+}, testInfo) => {
+  const { errors, yabu, me } = await start(page, context);
+  const listTags = () => savedEvents(yabu, { kind: 30000, pubkey: me.pubkey })[0]?.tags ?? [];
+
+  // 家族を作り、ALICE を入れる（カードの「…」から）
+  await page.goto('/#/lists');
+  await page.getByRole('button', { name: 'リストを追加' }).click();
+  const newList = page.getByRole('dialog');
+  await newList.getByRole('textbox', { name: 'リスト名' }).fill('家族');
+  await newList.getByRole('button', { name: '作る', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const d = savedEvents(yabu, { kind: 30000, pubkey: me.pubkey })[0].tags.find((tag) => tag[0] === 'd')[1];
+
+  await addByKey(page, ALICE);
+  await page.locator('a[href^="#/p/"]').click();
+  await page.getByRole('button', { name: 'その他' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'リストに追加' }).click();
+  const lists = page.getByRole('dialog');
+  await lists.getByRole('button', { name: /家族/ }).click();
+  await expect.poll(listTags).toEqual([
+    ['d', d],
+    ['title', '家族'],
+    ['p', ALICE],
+  ]);
+  await lists.getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // 「編集」にすると、行は名前を変える入口になる（ふつうの行は、開くリンク）
+  await page.goto('/#/lists');
+  await expect(page.getByRole('link', { name: /家族/ })).toBeVisible();
+  await page.getByRole('button', { name: '編集', exact: true }).click();
+  await expect(page.getByText('行を押すと、名前を変えられます。')).toBeVisible();
+  await expect(page.getByRole('link', { name: /家族/ })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('rename-edit-mode.png') });
+
+  // 名前を開くと、今の名前が入っている。同じ名前では、送らずに伝える
+  await page.getByRole('button', { name: /家族/ }).click();
+  const rename = page.getByRole('dialog');
+  await expect(rename.getByRole('heading', { name: 'リストの名前を変える' })).toBeVisible();
+  await expect(rename.getByRole('textbox', { name: 'リスト名' })).toHaveValue('家族');
+  // シートの開く動きが終わってから撮る（開きかけを撮らないため）
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: testInfo.outputPath('rename-sheet-open.png') });
+  const before = listTags();
+  await rename.getByRole('button', { name: '変える', exact: true }).click();
+  await expect(rename).toContainText('名前は変わりません');
+  // 組み直したシートは、開く動きをもう一度する。動きが終わってから撮る
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: testInfo.outputPath('rename-same-name.png') });
+  expect(listTags()).toEqual(before);
+
+  // 名前を変えて送る。中の人は残り、画面にも新しい名前が出る
+  await rename.getByRole('textbox', { name: 'リスト名' }).fill('家族・親戚');
+  await rename.getByRole('button', { name: '変える', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /家族・親戚/ })).toBeVisible();
+  await expect.poll(listTags).toEqual([
+    ['d', d],
+    ['title', '家族・親戚'],
+    ['p', ALICE],
+  ]);
+  await page.screenshot({ path: testInfo.outputPath('rename-after-save.png') });
+
+  // 「完了」で、行はまた開くリンクになる。読み直しても、新しい名前と中の人が残る
+  await page.getByRole('button', { name: '完了', exact: true }).click();
+  await page.reload();
+  await expect(page.getByRole('link', { name: /家族・親戚/ })).toContainText('1');
+  await page.screenshot({ path: testInfo.outputPath('rename-after-reload.png') });
+  expect(errors).toEqual([]);
+});

@@ -271,3 +271,71 @@ test('理由ごとの文言。知らない理由は、書き込めなかった�
   assert.equal(reasonText({ reason: 'something-new' }), TEXT.failed);
   assert.equal(reasonText(undefined), TEXT.failed);
 });
+
+test('マイカード：最新は、読み先と書き先の両方から探す。送るのは書き先（と yabu.me）だけ。インデクサーは使わない', async () => {
+  const READ = 'wss://read.example.test/';
+  const latest = signed(ME.sk, {
+    kind: 0,
+    created_at: NOW - 100,
+    content: JSON.stringify({ name: '太郎', picture: 'https://img.example.test/p.png' }),
+  });
+  const { deps, calls } = harness({ events: [latest] });
+  deps.route = async () => ({ source: 'indexer', read: [READ, INDEXER], write: [WRITE_RELAY] });
+  const result = await writeChange({ type: 'profile', me: ME.pubkey, change: { about: 'はじめまして' } }, deps);
+
+  assert.equal(result.ok, true);
+  assert.equal(result.changed, true);
+  assert.deepEqual(calls.query[0].urls, [READ, WRITE_RELAY, YABU]);
+  assert.deepEqual(calls.query[0].filters, [{ kinds: [0], authors: [ME.pubkey] }]);
+  assert.deepEqual(calls.publish[0].urls, [WRITE_RELAY, YABU]);
+  assert.equal(calls.publish[0].event.kind, 0);
+  assert.deepEqual(JSON.parse(calls.publish[0].event.content), {
+    name: '太郎',
+    picture: 'https://img.example.test/p.png',
+    about: 'はじめまして',
+  });
+});
+
+test('マイカード：最新が無ければ、読めていても書かない（作らない）', async () => {
+  const { deps, calls } = harness({ events: [] });
+  const result = await writeChange({ type: 'profile', me: ME.pubkey, change: { name: '太郎' } }, deps);
+  assert.equal(result.reason, 'no-profile');
+  assert.equal(calls.sign.length, 0);
+  assert.equal(calls.publish.length, 0);
+});
+
+test('リストの名前を変える：中の人と、ほかのタグは残し、title だけを替える', async () => {
+  const latest = signed(ME.sk, {
+    kind: 30000,
+    created_at: NOW - 100,
+    tags: [['d', 'l-1'], ['title', '家族'], ['p', FRIEND], ['x', 'keep']],
+  });
+  const { deps, calls } = harness({ events: [latest] });
+  const result = await writeChange(list({ d: 'l-1', title: '家族・親戚' }, { expectExisting: true }), deps);
+
+  assert.equal(result.ok, true);
+  assert.equal(result.changed, true);
+  assert.deepEqual(calls.publish[0].event.tags, [
+    ['d', 'l-1'],
+    ['title', '家族・親戚'],
+    ['p', FRIEND],
+    ['x', 'keep'],
+  ]);
+  assert.equal(calls.publish[0].event.content, '');
+});
+
+test('リストの名前を変える：名前が同じなら、署名も送信もしない', async () => {
+  const latest = signed(ME.sk, { kind: 30000, created_at: NOW - 100, tags: [['d', 'l-1'], ['title', '家族']] });
+  const { deps, calls } = harness({ events: [latest] });
+  const result = await writeChange(list({ d: 'l-1', title: '家族' }, { expectExisting: true }), deps);
+  assert.deepEqual(result, { ok: true, changed: false });
+  assert.equal(calls.sign.length, 0);
+  assert.equal(calls.publish.length, 0);
+});
+
+test('リストの名前を変える：読み直して一覧が無ければ書かない（no-latest）', async () => {
+  const { deps, calls } = harness({ events: [] });
+  const result = await writeChange(list({ d: 'l-1', title: '家族' }, { expectExisting: true }), deps);
+  assert.equal(result.reason, 'no-latest');
+  assert.equal(calls.publish.length, 0);
+});
