@@ -150,7 +150,7 @@ h1, h2, p { margin: 0; }
   color: var(--label);
 }
 .search input::placeholder { color: var(--label-tertiary); opacity: 1; }
-.search:focus-within { outline: 2px solid var(--tint); outline-offset: 2px; }
+.search:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 /* ── 画面の地と、ページの余白（セーフエリアを足す） ── */
 .page-plain {
@@ -206,6 +206,30 @@ a.cell:active { background: var(--surface-pressed); }
   font: var(--text-section);
   color: var(--label-secondary);
   padding: var(--gap-lg) calc(var(--inset-page) + var(--safe-right)) var(--gap-xs) calc(var(--inset-page) + var(--safe-left));
+}
+.list__section { scroll-margin-top: var(--nav-height); }
+
+/* 索引：文字は小さく、押せる幅は --hit-min（見えない余白で広げる） */
+.index {
+  position: fixed;
+  z-index: 2;
+  top: var(--nav-height);
+  bottom: calc(var(--search-bar) + var(--gap-sm) * 2 + var(--safe-bottom));
+  right: var(--safe-right);
+  width: var(--hit-min);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  touch-action: none;
+}
+.index__key {
+  flex: 0 1 auto;
+  min-height: 0;
+  width: 100%;
+  font: var(--text-section);
+  line-height: 1.25;
+  color: var(--label-secondary);
+  text-align: center;
 }
 .row {
   position: relative;

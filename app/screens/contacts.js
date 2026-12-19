@@ -50,10 +50,53 @@ function sections(state, sorted) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(profile);
   }
-  return SECTION_ORDER.filter((key) => groups.has(key)).flatMap((key) => [
-    el('h2', { class: 'list__header', 'data-section': key, text: key }),
-    el('section', {}, ...groups.get(key).map((p) => personRow(p, state))),
-  ]);
+  const keys = SECTION_ORDER.filter((key) => groups.has(key));
+  return [
+    ...keys.map((key, i) =>
+      el(
+        'section',
+        { class: 'list__section', id: `sec-${i}`, 'data-section': key, 'aria-labelledby': `sec-${i}-h` },
+        el('h2', { class: 'list__header', id: `sec-${i}-h`, text: key }),
+        ...groups.get(key).map((p) => personRow(p, state)),
+      ),
+    ),
+    sectionIndex(keys),
+  ];
+}
+
+// 右端の索引（A–Z、あ–わ、#）。文字は小さく、押せる幅は --hit-min。指でなぞっても飛べる
+function sectionIndex(keys) {
+  const jump = (i) => {
+    const target = document.getElementById(`sec-${i}`);
+    if (target) target.scrollIntoView({ block: 'start' });
+  };
+  const nav = el(
+    'nav',
+    { class: 'index', 'aria-label': '索引' },
+    ...keys.map((key, i) =>
+      el('button', { class: 'index__key', type: 'button', 'data-i': String(i), 'aria-label': `${key}へ移動`, onclick: () => jump(i) }, key),
+    ),
+  );
+  const keyAt = (event) => {
+    const hit = document.elementFromPoint(event.clientX, event.clientY)?.closest?.('.index__key');
+    return hit && nav.contains(hit) ? hit.dataset.i : null;
+  };
+  let last = null;
+  nav.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'mouse') return; // マウスはクリックで十分
+    nav.setPointerCapture(event.pointerId);
+    last = keyAt(event);
+    if (last !== null) jump(Number(last));
+  });
+  nav.addEventListener('pointermove', (event) => {
+    if (!nav.hasPointerCapture(event.pointerId)) return;
+    const i = keyAt(event);
+    if (i !== null && i !== last) {
+      last = i;
+      jump(Number(i));
+    }
+  });
+  return nav;
 }
 
 function emptyNote(text) {
