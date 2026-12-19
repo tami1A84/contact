@@ -66,7 +66,8 @@ export function startWithNewPasskey() {
 export function signInWithPasskey() {
   return attempt(TEXT.loginFailed, async () => {
     const result = await passkey.signIn();
-    if (result.status === 'restored') return enter(result.keyInfo);
+    // 端末に残っている鍵で入るときも、今の鍵にしてから入る（ログアウト後の再ログインで、今の鍵が残るように）
+    if (result.status === 'restored') return enter(passkey.useAccount(result.keyInfo));
     if (result.status === 'ambiguous') {
       return patchSignin({ choice: { kind: 'ambiguous', candidates: result.candidates } });
     }

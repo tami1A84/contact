@@ -43,6 +43,7 @@ class FakeSocket {
     this.closed = true;
   }
   open() {
+    this.readyState = 1;
     this.onopen?.({});
   }
   receive(message) {

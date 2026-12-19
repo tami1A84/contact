@@ -62,3 +62,39 @@ export async function openWithPasskey(credentialId) {
   nosskey().setCurrentKeyInfo(keyInfo);
   return keyInfo;
 }
+
+// 既存の秘密鍵を、新しいパスキーで包む（wrap）。保存はしない。呼び出し側が、バックアップを保存してから有効にする
+export async function importWithNewPasskey(secretBytes) {
+  const credentialId = await nosskey().createPasskey({ user: PASSKEY_USER });
+  return nosskey().importNostrKey(secretBytes, credentialId);
+}
+
+// 今の鍵（確認なし）。鍵とセキュリティの画面で使う
+export function currentKeyInfo() {
+  return nosskey().getCurrentKeyInfo();
+}
+
+// この端末に、同じ公開鍵のアカウントがあるか
+export function hasAccount(pubkey) {
+  return nosskey().listKeyInfos().some((info) => info.pubkey === pubkey);
+}
+
+// バックアップのファイルにする内容（wrap の暗号化された nsec を含む。パスキーがないと開けない）
+export function backupOf(keyInfo) {
+  return nosskey().backupKeyInfo(keyInfo.pubkey, keyInfo.credentialId) ?? keyInfo;
+}
+
+// ログアウト：今の鍵だけ外す。登録簿は残すので、同じパスキーでまた入れる（ガイド）
+export function logout() {
+  nosskey().clearCurrentKeyInfo();
+}
+
+// この端末からアカウントを消す：登録簿から外す。パスキーは消えない。今の鍵なら、今の鍵も外す
+// （clearStoredKeyInfo は全部消すので使わない）
+export function forgetAccount(keyInfo) {
+  nosskey().removeKeyInfo(keyInfo.pubkey, keyInfo.credentialId);
+  const current = nosskey().getCurrentKeyInfo();
+  if (current?.pubkey === keyInfo.pubkey && current?.credentialId === keyInfo.credentialId) {
+    nosskey().clearCurrentKeyInfo();
+  }
+}

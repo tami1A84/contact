@@ -9,6 +9,7 @@ import { listsScreen } from './screens/lists.js';
 import { contactsScreen } from './screens/contacts.js';
 import { cardScreen } from './screens/card.js';
 import { notFoundScreen } from './screens/notfound.js';
+import { keysScreen } from './screens/keys.js';
 
 const app = document.getElementById('app');
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -49,6 +50,8 @@ function build(route, state) {
     }
     case 'me':
       return state.me ? cardScreen(state, { profile: state.me, isMe: true, backHref: '#/lists' }) : welcomeScreen(state);
+    case 'keys':
+      return keysScreen(state);
     case 'card':
       return buildCard(route, state);
     default:

@@ -1,0 +1,8 @@
+# デプロイに入れない（開発とテストの材料）。アプリは app/、index.html、sw.js、manifest、icons で動く
+AGENTS.md
+.ghost
+tests
+test-results
+playwright-report
+playwright.config.mjs
+node_modules

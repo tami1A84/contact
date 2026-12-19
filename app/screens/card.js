@@ -79,7 +79,7 @@ function linkField(label, href) {
 }
 
 // Nostr ID はタップでコピーし、「コピーしました」を短く出す（platform.safari）
-function copyField(label, shown, full) {
+export function copyField(label, shown, full) {
   const notice = el('span', { class: 'field__notice', role: 'status' });
   return el(
     'button',
@@ -120,8 +120,8 @@ function fieldsFor(state, profile, npub, isMe) {
   if (isMe) {
     fields.push(
       el(
-        'button',
-        { class: 'field', type: 'button' },
+        'a',
+        { class: 'field', href: '#/me/keys' },
         el('span', { class: 'field__head' }, el('span', { text: '鍵とセキュリティ' }), icon('chevron', 'icon--small')),
       ),
     );
