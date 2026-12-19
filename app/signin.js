@@ -3,6 +3,7 @@
 import { getState, setState } from './store.js';
 import * as passkey from './passkey.js';
 import { parseBackup } from './backup.js';
+import { syncAccount } from './sync.js';
 
 export const TEXT = {
   unsupported: 'このiPhoneでは使えません。iOS 18以降が必要です',
@@ -23,6 +24,7 @@ function patchSignin(patch) {
 function enter(keyInfo) {
   patchSignin({ busy: false, notice: '', choice: null });
   setState({ me: { pubkey: keyInfo.pubkey, name: keyInfo.username ?? '' } });
+  syncAccount();
   location.hash = '#/lists';
 }
 
@@ -64,7 +66,8 @@ export function startWithNewPasskey() {
 export function signInWithPasskey() {
   return attempt(TEXT.loginFailed, async () => {
     const result = await passkey.signIn();
-    if (result.status === 'restored') return enter(result.keyInfo);
+    // 端末に残っている鍵で入るときも、今の鍵にしてから入る（ログアウト後の再ログインで、今の鍵が残るように）
+    if (result.status === 'restored') return enter(passkey.useAccount(result.keyInfo));
     if (result.status === 'ambiguous') {
       return patchSignin({ choice: { kind: 'ambiguous', candidates: result.candidates } });
     }

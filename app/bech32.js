@@ -1,4 +1,4 @@
-// NIP-19 の npub と公開鍵（16進）の相互変換。BIP-173 の bech32 を外部ライブラリなしで実装する。
+// NIP-19 の npub・nsec と、鍵（16進）の相互変換。BIP-173 の bech32 を外部ライブラリなしで実装する。
 const CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
 const GENERATORS = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
 
@@ -86,5 +86,21 @@ export function hexFromNpub(npub) {
   if (hrp !== 'npub') throw new Error('npub ではありません');
   const bytes = convertBits(data, 5, 8, false);
   if (bytes.length !== 32) throw new Error('npub の長さが不正です');
+  return bytes.map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// 秘密鍵（16進）を nsec にする。取り込みのテストと、将来の書き出しで使う
+export function nsecFromHex(hex) {
+  if (!HEX_KEY.test(hex)) throw new Error('秘密鍵の形式が不正です');
+  const bytes = [];
+  for (let i = 0; i < 64; i += 2) bytes.push(Number.parseInt(hex.slice(i, i + 2), 16));
+  return encodeBech32('nsec', bytes);
+}
+
+export function hexFromNsec(nsec) {
+  const { hrp, data } = decodeBech32(nsec);
+  if (hrp !== 'nsec') throw new Error('nsec ではありません');
+  const bytes = convertBits(data, 5, 8, false);
+  if (bytes.length !== 32) throw new Error('nsec の長さが不正です');
   return bytes.map((b) => b.toString(16).padStart(2, '0')).join('');
 }

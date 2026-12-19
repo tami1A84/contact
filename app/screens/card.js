@@ -79,7 +79,7 @@ function linkField(label, href) {
 }
 
 // Nostr ID はタップでコピーし、「コピーしました」を短く出す（platform.safari）
-function copyField(label, shown, full) {
+export function copyField(label, shown, full) {
   const notice = el('span', { class: 'field__notice', role: 'status' });
   return el(
     'button',
@@ -114,13 +114,14 @@ function fieldsFor(state, profile, npub, isMe) {
   if (website) fields.push(linkField('ウェブサイト', website));
   const about = cleanBody(profile.about);
   if (about) fields.push(aboutField(about));
-  const lists = state.lists.filter((list) => list.pubkeys.includes(profile.pubkey));
+  // 「自分だけ」のリストは中身が読めないので、ここには入れない（pubkeys は null）
+  const lists = state.lists.filter((list) => (list.pubkeys ?? []).includes(profile.pubkey));
   if (lists.length > 0) fields.push(textField('入っているリスト', lists.map((l) => l.title).join('、')));
   if (isMe) {
     fields.push(
       el(
-        'button',
-        { class: 'field', type: 'button' },
+        'a',
+        { class: 'field', href: '#/me/keys' },
         el('span', { class: 'field__head' }, el('span', { text: '鍵とセキュリティ' }), icon('chevron', 'icon--small')),
       ),
     );

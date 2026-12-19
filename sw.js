@@ -1,6 +1,6 @@
 // 画面の骨組みを端末に保存し、オフラインでも起動できるようにする。
 // 通信できるときは新しいものを取りにいき、失敗したときだけ保存した版を使う。
-const CACHE = 'contacts-shell-v1';
+const CACHE = 'contacts-shell-v2';
 const SHELL = [
   './',
   './index.html',
@@ -13,6 +13,14 @@ const SHELL = [
   './app/format.js',
   './app/bech32.js',
   './app/relay-list.js',
+  './app/relay.js',
+  './app/events.js',
+  './app/read-model.js',
+  './app/account.js',
+  './app/sync.js',
+  './app/secret.js',
+  './app/keys.js',
+  './app/screens/keys.js',
   './app/passkey.js',
   './app/signin.js',
   './app/backup.js',

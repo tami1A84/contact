@@ -1,7 +1,8 @@
 // 連絡先の一覧（pattern.contact-list）。検索は手元の連絡先だけを絞り込む。
 import { el, icon } from '../dom.js';
-import { avatar, glassCircle, homeScreenNotice, nav } from '../components.js';
+import { avatar, glassCircle, homeScreenNotice, nav, syncNote } from '../components.js';
 import { compareNames, cleanLine, displayName, npubOf, SECTION_ORDER, sectionKeyOf } from '../format.js';
+import { knownPeople } from '../store.js';
 
 const SECTION_THRESHOLD = 20;
 
@@ -75,19 +76,33 @@ function tail(list, query) {
   return notice ? [notice] : [];
 }
 
+const PRIVATE_LIST_NOTE = 'この「自分だけ」のリストの中身は、まだ表示できません';
+
 function contentFor(state, people, query, list) {
   const q = query.trim().toLowerCase();
+  // 「自分だけ」の中身は暗号化されていて、開くまで読まない
+  if (list?.isPrivate) return [emptyNote(PRIVATE_LIST_NOTE)];
+  const note = list ? null : syncNote(state.sync);
   const head = state.me && !list && !q ? [myRow(state.me)] : [];
-  if (people.length === 0) return [...head, list ? emptyNote('このリストにはまだ人がいません') : emptyAdd(), ...tail(list, q)];
+  if (people.length === 0) {
+    if (note) return [note, ...tail(list, q)];
+    return [...head, list ? emptyNote('このリストにはまだ人がいません') : emptyAdd(), ...tail(list, q)];
+  }
   const matched = q ? people.filter((p) => matches(p, q)) : people;
   if (matched.length === 0) return [...head, emptyNote('一致する連絡先はありません')];
   const sorted = [...matched].sort((a, b) => compareNames(displayName(a), displayName(b)));
   const body = !q && sorted.length > SECTION_THRESHOLD ? sections(state, sorted) : [el('section', {}, ...sorted.map((p) => personRow(p, state)))];
-  return [...head, ...body, ...tail(list, q)];
+  return [...(note ? [note] : []), ...head, ...body, ...tail(list, q)];
+}
+
+// リストの中の人。連絡先でなくても、名前を読めていれば出す。読めなければ公開鍵だけ
+function listPeople(state, list) {
+  const index = knownPeople(state);
+  return (list.pubkeys ?? []).map((key) => index.get(key) ?? { pubkey: key });
 }
 
 export function contactsScreen(state, { list = null } = {}) {
-  const people = list ? state.contacts.filter((p) => list.pubkeys.includes(p.pubkey)) : state.contacts;
+  const people = list ? listPeople(state, list) : state.contacts;
   const search = el('input', {
     type: 'search',
     placeholder: '検索',

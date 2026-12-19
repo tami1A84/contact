@@ -1,0 +1,47 @@
+// 自分の情報を、リレーから読んで一つにまとめる。読むだけで、書き込みはしない。
+import { isHex64, latestBy, newest } from './events.js';
+import { relaysFor } from './relay-list.js';
+import { queryRelays } from './relay.js';
+import { LIST_KIND, parseContactList, parseLists, parseProfile } from './read-model.js';
+
+const OWN_LIMIT = 300;
+const PROFILE_BATCH = 100; // 1回の問い合わせで、作者として並べる人数
+
+// 戻り値：{ ok, source, me, contacts, people, lists }。
+// contacts は連絡先（kind:3）の人。people は連絡先とリストの中の人（連絡先でない人も入る）。
+// どのリレーからも返事がなければ ok は false
+export async function loadAccount(pubkey, { relays = relaysFor, query = queryRelays, timeoutMs } = {}) {
+  if (!isHex64(pubkey)) return { ok: false };
+  const route = await relays(pubkey);
+  const own = await query(route.read, [{ kinds: [0, 3, LIST_KIND], authors: [pubkey], limit: OWN_LIMIT }], { timeoutMs });
+  if (own.reached === 0) return { ok: false, source: route.source };
+
+  const ownEvents = own.events.filter((event) => event.pubkey === pubkey);
+  const contactEvent = newest(ownEvents.filter((event) => event.kind === 3));
+  const contactKeys = contactEvent ? parseContactList(contactEvent) : [];
+  const lists = parseLists(ownEvents.filter((event) => event.kind === LIST_KIND));
+  // リストの中の人は、連絡先でなくても名前を読む（一覧の人数と、中に出す人を合わせるため）
+  const memberKeys = lists.flatMap((list) => list.pubkeys ?? []);
+  const personKeys = [...new Set([...contactKeys, ...memberKeys])];
+
+  const batches = [];
+  for (let i = 0; i < personKeys.length; i += PROFILE_BATCH) batches.push(personKeys.slice(i, i + PROFILE_BATCH));
+  const results = await Promise.all(
+    batches.map((authors) => query(route.read, [{ kinds: [0], authors, limit: authors.length }], { timeoutMs })),
+  );
+  const profileEvents = [
+    ...ownEvents.filter((event) => event.kind === 0),
+    ...results.flatMap((result) => result.events).filter((event) => event.kind === 0),
+  ];
+  const profiles = latestBy(profileEvents, (event) => event.pubkey);
+  const profileOf = (key) => (profiles.has(key) ? parseProfile(profiles.get(key)) : { pubkey: key });
+
+  return {
+    ok: true,
+    source: route.source,
+    me: profileOf(pubkey),
+    contacts: contactKeys.map(profileOf),
+    people: personKeys.map(profileOf),
+    lists,
+  };
+}

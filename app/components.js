@@ -90,6 +90,15 @@ export function glassCapsule({ text, onMedia = false, onClick }) {
   );
 }
 
+// 読み込みの状態を、一覧の上に一行で出す（読んでいるとき、読めなかったとき）。それ以外は何も出さない
+export function syncNote(sync) {
+  if (sync.status === 'loading') return el('p', { class: 'sync-note', role: 'status', text: 'リレーから読んでいます…' });
+  if (sync.status === 'error') {
+    return el('p', { class: 'sync-note', role: 'status', text: 'リレーから読めませんでした。少し待ってから、開き直してください。' });
+  }
+  return null;
+}
+
 // シート（下から出る）。<dialog> を showModal() で開く（platform.safari）。開く処理は main.js が行う
 export function sheet({ labelledBy, oncancel }, ...children) {
   return el(

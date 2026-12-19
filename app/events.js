@@ -1,0 +1,63 @@
+// Nostr のイベントを確かめる（NIP-01）。リレーから届いたものは、形・id・署名を見てから使う。
+import { bytesToHex, hexToBytes, schnorr, sha256 } from './vendor/nostr.js';
+
+const HEX64 = /^[0-9a-f]{64}$/;
+const HEX128 = /^[0-9a-f]{128}$/;
+const encoder = new TextEncoder();
+
+export function isHex64(value) {
+  return typeof value === 'string' && HEX64.test(value);
+}
+
+function isStringArray(value) {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
+// NIP-01 の id：[0, 作者, 時刻, 種類, タグ, 内容] を JSON にして SHA-256
+export function eventId(event) {
+  const serialized = JSON.stringify([0, event.pubkey, event.created_at, event.kind, event.tags, event.content]);
+  return bytesToHex(sha256(encoder.encode(serialized)));
+}
+
+// 形が正しく、id と署名が合うものだけ true
+export function isValidEvent(event) {
+  if (!event || typeof event !== 'object') return false;
+  if (!isHex64(event.pubkey) || !isHex64(event.id)) return false;
+  if (typeof event.sig !== 'string' || !HEX128.test(event.sig)) return false;
+  if (!Number.isSafeInteger(event.kind) || event.kind < 0 || event.kind > 65535) return false;
+  if (!Number.isSafeInteger(event.created_at) || event.created_at < 0) return false;
+  if (!Array.isArray(event.tags) || !event.tags.every(isStringArray)) return false;
+  if (typeof event.content !== 'string') return false;
+  if (eventId(event) !== event.id) return false;
+  try {
+    return schnorr.verify(hexToBytes(event.sig), hexToBytes(event.id), hexToBytes(event.pubkey));
+  } catch {
+    return false;
+  }
+}
+
+// 時刻が新しいもの。同じ時刻なら id の辞書順で小さい方（NIP-01）
+export function isNewer(a, b) {
+  if (a.created_at !== b.created_at) return a.created_at > b.created_at;
+  return a.id < b.id;
+}
+
+// 一覧の中で最新の1件（空なら null）
+export function newest(events) {
+  let best = null;
+  for (const event of events) {
+    if (best === null || isNewer(event, best)) best = event;
+  }
+  return best;
+}
+
+// キーごとに最新の1件を残す（置き換えられるイベントの扱い）
+export function latestBy(events, keyOf) {
+  const latest = new Map();
+  for (const event of events) {
+    const key = keyOf(event);
+    const current = latest.get(key);
+    if (!current || isNewer(event, current)) latest.set(key, event);
+  }
+  return latest;
+}

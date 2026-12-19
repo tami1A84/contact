@@ -1,50 +1,13 @@
 // パスキーの流れ（flow.passkey-signin）。Chromium の仮想の認証器で、Face IDの代わりに確認する
 import { expect, test } from '@playwright/test';
+import { forgetThisDevice, keyInfoOf, startAccount, trackErrors, useAuthenticator } from '../support/passkey-helpers.mjs';
 
 const hex = (ch) => ch.repeat(64);
 
-function trackErrors(page) {
-  const errors = [];
-  page.on('pageerror', (error) => errors.push(String(error)));
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
-  });
-  return errors;
-}
-
-async function useAuthenticator(context, page, { hasPrf = true } = {}) {
-  const cdp = await context.newCDPSession(page);
-  await cdp.send('WebAuthn.enable');
-  await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-      hasPrf,
-    },
-  });
-  return cdp;
-}
-
-const keyInfoOf = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('nosskey_keyinfo') ?? 'null'));
-
-// 新しい端末の見立て：この端末に残っている鍵の情報と登録簿を消す（パスキーは残る）
-async function forgetThisDevice(page) {
-  await page.evaluate(() => {
-    localStorage.removeItem('nosskey_keyinfo');
-    localStorage.removeItem('nosskey_accounts');
-  });
-}
-
-async function startAccount(page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: 'パスキーで始める' }).click();
-  await expect(page.getByRole('heading', { name: 'リスト' })).toBeVisible();
-  return keyInfoOf(page);
-}
+// 起動後の読み込みは、リレーにつながない（テストの外へ出さない）。つながらないので、一覧は「読めなかった」を出す
+test.beforeEach(async ({ page }) => {
+  await page.routeWebSocket(/^wss:\/\//, (ws) => ws.close());
+});
 
 test('パスキーで始めると一覧へ進み、次に開いたときは確認なしで一覧に入る', async ({ page, context }) => {
   const errors = trackErrors(page);

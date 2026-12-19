@@ -1,6 +1,6 @@
 // リスト画面（連絡先の親の階層）。公開リストと「自分だけ」を分けて出す（pattern.lists）
 import { el, icon } from '../dom.js';
-import { glassCapsule, nav } from '../components.js';
+import { glassCapsule, nav, syncNote } from '../components.js';
 
 const GROUPS = [
   { key: 'public', title: '公開リスト', isPrivate: false },
@@ -29,7 +29,7 @@ function listCell(list) {
     'a',
     { class: 'cell', href: `#/lists/${encodeURIComponent(list.d)}` },
     el('span', { class: 'cell__title', text: list.title }),
-    el('span', { class: 'cell__value', text: String(list.pubkeys.length) }),
+    el('span', { class: 'cell__value', text: list.pubkeys ? String(list.pubkeys.length) : '—' }),
     icon('chevron', 'icon--chevron'),
   );
 }
@@ -71,6 +71,7 @@ export function listsScreen(state) {
           el('span', { class: 'cell__value', text: String(state.contacts.length) }),
           icon('chevron', 'icon--chevron'),
         ),
+        syncNote(state.sync),
         ...GROUPS.map((group) => groupNode(group, state.lists.filter((l) => l.isPrivate === group.isPrivate))),
       ),
     ],
