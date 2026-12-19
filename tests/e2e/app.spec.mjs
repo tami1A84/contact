@@ -259,3 +259,79 @@ test('リレー一覧の署名は、ブラウザでも同じように確かめ�
     list: { createdAt: 1700000000, read: ['wss://a.example.com/'], write: [] },
   });
 });
+
+// 戻るボタンと、左端からのスワイプ（ブラウザの履歴を戻る）は、同じ履歴を使う
+test.describe('戻る（ボタンと左端からのスワイプ）は、同じ履歴を戻る', () => {
+  test('マイカードの戻るは連絡先の一覧へ戻り、履歴を増やさない。そのあとの左スワイプは一つ前（リスト）へ戻る', async ({ page }) => {
+    await open(page, '#/lists');
+    await page.locator('a.cell', { hasText: 'すべての連絡先' }).click();
+    await expect(page).toHaveURL(/#\/contacts$/);
+    await page.locator('.row--mycard').click();
+    await expect(page).toHaveURL(/#\/me$/);
+
+    const before = await page.evaluate(() => history.length);
+    await page.getByRole('link', { name: '戻る', exact: true }).click();
+    await expect(page).toHaveURL(/#\/contacts$/);
+    await expect(page.getByRole('heading', { name: '連絡先', level: 1 })).toBeVisible();
+    expect(await page.evaluate(() => history.length)).toBe(before);
+
+    await page.goBack();
+    await expect(page).toHaveURL(/#\/lists$/);
+    await expect(page.locator('html')).toHaveAttribute('data-nav', 'back');
+  });
+
+  test('鍵とセキュリティの戻るは、マイカードへ戻り、履歴を増やさない', async ({ page }) => {
+    await open(page, '#/me');
+    await page.getByRole('link', { name: '鍵とセキュリティ' }).click();
+    await expect(page).toHaveURL(/#\/me\/keys$/);
+    const before = await page.evaluate(() => history.length);
+    await page.getByRole('link', { name: 'マイカード', exact: true }).click();
+    await expect(page).toHaveURL(/#\/me$/);
+    expect(await page.evaluate(() => history.length)).toBe(before);
+  });
+
+  test('直接開いたマイカードで戻ると、連絡先の一覧へ置き換える（履歴は増えない）', async ({ page }) => {
+    await open(page, '#/me');
+    const before = await page.evaluate(() => history.length);
+    await page.getByRole('link', { name: '戻る', exact: true }).click();
+    await expect(page).toHaveURL(/#\/contacts$/);
+    expect(await page.evaluate(() => history.length)).toBe(before);
+  });
+
+  test('戻るを続けて押しても、一つだけ戻る', async ({ page }) => {
+    await open(page, '#/lists');
+    await page.locator('a.cell', { hasText: 'すべての連絡先' }).click();
+    await page.locator('.row--mycard').click();
+    await expect(page).toHaveURL(/#\/me$/);
+    await page.evaluate(() => {
+      const back = document.querySelector('a[aria-label="戻る"]');
+      back.click();
+      back.click();
+    });
+    await expect(page).toHaveURL(/#\/contacts$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/#\/lists$/);
+  });
+
+  test('連絡先の一覧の戻るのあとで左スワイプしても、連絡先の一覧へ戻らない', async ({ page }) => {
+    await open(page, '#/lists');
+    await page.locator('a.cell', { hasText: 'すべての連絡先' }).click();
+    await expect(page).toHaveURL(/#\/contacts$/);
+    await page.getByRole('link', { name: 'リスト', exact: true }).click();
+    await expect(page).toHaveURL(/#\/lists$/);
+    await page.goBack();
+    await expect(page).not.toHaveURL(/#\/contacts$/);
+    await expect(page.locator('html')).toHaveAttribute('data-nav', 'back');
+  });
+
+  test('リストから開いた人の戻るは、そのリストへ戻る', async ({ page }) => {
+    await open(page, '#/lists');
+    await page.locator('a.cell', { hasText: '開発者' }).click();
+    await expect(page).toHaveURL(/#\/lists\/devs$/);
+    await page.locator('a.row', { hasText: 'Alice Example' }).click();
+    await expect(page).toHaveURL(/#\/p\//);
+    await page.getByRole('link', { name: '戻る', exact: true }).click();
+    await expect(page).toHaveURL(/#\/lists\/devs$/);
+    await expect(page.getByRole('heading', { name: '開発者', level: 1 })).toBeVisible();
+  });
+});

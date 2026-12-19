@@ -4,6 +4,7 @@ import { getState, setState } from './store.js';
 import * as passkey from './passkey.js';
 import { parseBackup } from './backup.js';
 import { syncAccount } from './sync.js';
+import { replaceHash } from './history.js';
 
 export const TEXT = {
   unsupported: 'このiPhoneでは使えません。iOS 18以降が必要です',
@@ -26,7 +27,8 @@ function enter(keyInfo) {
   patchSignin({ busy: false, notice: '', choice: null });
   setState({ me: { pubkey: keyInfo.pubkey, name: keyInfo.username ?? '' } });
   syncAccount();
-  location.hash = '#/lists';
+  // 初回の画面は残さない（一覧から左スワイプすると、初回の画面へ戻ってしまうため）
+  replaceHash('#/lists', 'none');
 }
 
 function describe(error, fallback) {

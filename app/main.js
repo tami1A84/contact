@@ -1,6 +1,7 @@
 // 起動と画面の切り替え。ハッシュが変わるたびに画面を組み直し、進む・戻るの向きで遷移を変える。
 import { getState, knownPeople, setState, subscribe } from './store.js';
-import { directionBetween, parseRoute } from './router.js';
+import { parseRoute } from './router.js';
+import { settle, startHistory } from './history.js';
 import { hexFromNpub } from './bech32.js';
 import { checkSupport, rememberedMe } from './signin.js';
 import { syncAccount } from './sync.js';
@@ -49,7 +50,7 @@ function build(route, state) {
       return list ? contactsScreen(state, { list }) : notFoundScreen();
     }
     case 'me':
-      return state.me ? cardScreen(state, { profile: state.me, isMe: true, backHref: '#/lists' }) : welcomeScreen(state);
+      return state.me ? cardScreen(state, { profile: state.me, isMe: true, backHref: '#/contacts' }) : welcomeScreen(state);
     case 'keys':
       return keysScreen(state);
     case 'card':
@@ -97,8 +98,9 @@ const remembered = rememberedMe();
 if (remembered) setState({ me: remembered });
 
 window.addEventListener('hashchange', () => {
+  // 向きは、履歴の順番で決める。戻る操作は、画面の深さに関係なく戻る向きに動く
+  const direction = settle();
   const route = parseRoute(location.hash);
-  const direction = directionBetween(currentRoute, route);
   currentRoute = route;
   render(route, direction, { animate: true });
 });
@@ -113,6 +115,7 @@ if (getState().me && (currentRoute.name === 'root' || currentRoute.name === 'wel
   history.replaceState(null, '', '#/lists');
   currentRoute = parseRoute('#/lists');
 }
+startHistory();
 render(currentRoute, 'init', { animate: false });
 checkSupport();
 // 鍵が残っている人は、リレーから自分の情報を読み直す

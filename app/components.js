@@ -1,6 +1,7 @@
 // 画面の部品：アバター、上部のナビゲーション、ガラスのボタン。
 import { el, icon } from './dom.js';
 import { avatarTransitionName, displayName, hueFromPubkey, httpsUrl, initialOf } from './format.js';
+import { goBack } from './history.js';
 
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -73,12 +74,26 @@ export function homeScreenNotice() {
   return notice;
 }
 
+// href のあるものは戻るボタン。押すと履歴を戻る（左端のスワイプと同じ履歴）。href は、親の画面の場所として残す
 export function glassCircle({ icon: name, label, href, onMedia = false, onClick }) {
   const attrs = {
     class: `glass glass--circle${onMedia ? ' glass--on-media' : ''}`,
     'aria-label': label,
   };
-  if (href) return el('a', { ...attrs, href }, icon(name));
+  if (href) {
+    return el(
+      'a',
+      {
+        ...attrs,
+        href,
+        onclick: (event) => {
+          event.preventDefault();
+          goBack(href);
+        },
+      },
+      icon(name),
+    );
+  }
   return el('button', { ...attrs, type: 'button', onclick: onClick }, icon(name));
 }
 
