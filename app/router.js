@@ -1,0 +1,36 @@
+// #/ で始まるハッシュの経路。深さで進む・戻るの向きを決める。
+const DEPTH = { root: 0, welcome: 0, lists: 0, contacts: 1, list: 1, notFound: 1, card: 2, me: 2 };
+
+function safeDecode(part) {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+
+export function parseRoute(hash) {
+  const parts = String(hash || '')
+    .replace(/^#/, '')
+    .split('/')
+    .filter(Boolean)
+    .map(safeDecode);
+  const [head, arg] = parts;
+  if (parts.length === 0) return { name: 'root' };
+  if (head === 'welcome' && parts.length === 1) return { name: 'welcome' };
+  if (head === 'lists' && parts.length === 1) return { name: 'lists' };
+  if (head === 'lists' && parts.length === 2) return { name: 'list', d: arg };
+  if (head === 'contacts' && parts.length === 1) return { name: 'contacts' };
+  if (head === 'me' && parts.length === 1) return { name: 'me' };
+  if (head === 'p' && parts.length === 2) return { name: 'card', npub: arg };
+  return { name: 'notFound' };
+}
+
+export function directionBetween(from, to) {
+  if (!from) return 'init';
+  const a = DEPTH[from.name] ?? 0;
+  const b = DEPTH[to.name] ?? 0;
+  if (b > a) return 'forward';
+  if (b < a) return 'back';
+  return 'none';
+}

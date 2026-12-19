@@ -1,0 +1,169 @@
+// 連絡先カード（1人の詳細）とマイカード（pattern.contact-card）
+// 上に並ぶアクションボタンは見た目だけ。メッセージ・Zap・共有・ノートには機能を付けない。
+// Zapボタンも、ほかのボタンと同じ色にする（黄色のトークン --zap は使わない）。
+import { el, icon } from '../dom.js';
+import { avatar, glassCapsule, glassCircle, nav } from '../components.js';
+import { cleanBody, cleanLine, displayName, httpsUrl, nip05Parts, npubOf, shortNpub } from '../format.js';
+
+const CONTACT_ACTIONS = [
+  { label: 'メッセージ', icon: 'msg' },
+  { label: 'Zap', icon: 'zap', needsLightning: true },
+  { label: '共有', icon: 'share' },
+  { label: 'ノート', icon: 'notes' },
+];
+const MY_ACTIONS = [
+  { label: '共有', icon: 'share' },
+  { label: 'QRコード', icon: 'qr' },
+];
+
+function actionItem({ label, icon: name, disabled }) {
+  return el(
+    'li',
+    { class: 'action' },
+    el(
+      'button',
+      {
+        class: 'glass glass--action glass--on-media',
+        type: 'button',
+        'aria-label': label,
+        'aria-disabled': disabled === undefined ? undefined : String(disabled),
+      },
+      icon(name),
+    ),
+    el('span', { class: 'action__label', text: label }),
+  );
+}
+
+function textField(label, value) {
+  return el(
+    'div',
+    { class: 'field' },
+    el('span', { class: 'field__head', text: label }),
+    el('span', { class: 'field__value', text: value }),
+  );
+}
+
+// 自己紹介は本文として出す。中のURLは https のものだけリンクにする（HTMLとしては解釈しない）
+const URL_IN_TEXT = /https:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/g;
+
+function linkified(text) {
+  const nodes = [];
+  let last = 0;
+  for (const match of text.matchAll(URL_IN_TEXT)) {
+    const href = httpsUrl(match[0]);
+    if (!href) continue;
+    if (match.index > last) nodes.push(text.slice(last, match.index));
+    nodes.push(el('a', { href, rel: 'noopener noreferrer' }, match[0]));
+    last = match.index + match[0].length;
+  }
+  if (last < text.length) nodes.push(text.slice(last));
+  return nodes;
+}
+
+function aboutField(about) {
+  return el(
+    'div',
+    { class: 'field' },
+    el('span', { class: 'field__head', text: '自己紹介' }),
+    el('span', { class: 'field__value field__value--pre' }, linkified(about)),
+  );
+}
+
+function linkField(label, href) {
+  return el(
+    'div',
+    { class: 'field' },
+    el('span', { class: 'field__head', text: label }),
+    el('a', { class: 'field__value', href, rel: 'noopener noreferrer' }, href),
+  );
+}
+
+// Nostr ID はタップでコピーし、「コピーしました」を短く出す（platform.safari）
+function copyField(label, shown, full) {
+  const notice = el('span', { class: 'field__notice', role: 'status' });
+  return el(
+    'button',
+    {
+      class: 'field',
+      type: 'button',
+      onclick: async () => {
+        try {
+          await navigator.clipboard.writeText(full);
+          notice.textContent = 'コピーしました';
+        } catch {
+          notice.textContent = 'コピーできませんでした。もう一度お試しください';
+        }
+        window.setTimeout(() => {
+          notice.textContent = '';
+        }, 2000);
+      },
+    },
+    el('span', { class: 'field__head' }, el('span', { text: label }), notice),
+    el('span', { class: 'field__value field__value--mono', text: shown }),
+  );
+}
+
+function fieldsFor(state, profile, npub, isMe) {
+  const fields = [copyField('Nostr ID', shortNpub(npub), npub)];
+  if (profile.nip05Verified && profile.nip05) {
+    fields.push(textField('確認済みアドレス', nip05Parts(profile.nip05)?.label ?? cleanLine(profile.nip05)));
+  }
+  const lud16 = cleanLine(profile.lud16, 254);
+  if (lud16) fields.push(textField('ライトニングアドレス', lud16));
+  const website = httpsUrl(profile.website);
+  if (website) fields.push(linkField('ウェブサイト', website));
+  const about = cleanBody(profile.about);
+  if (about) fields.push(aboutField(about));
+  const lists = state.lists.filter((list) => list.pubkeys.includes(profile.pubkey));
+  if (lists.length > 0) fields.push(textField('入っているリスト', lists.map((l) => l.title).join('、')));
+  if (isMe) {
+    fields.push(
+      el(
+        'button',
+        { class: 'field', type: 'button' },
+        el('span', { class: 'field__head' }, el('span', { text: '鍵とセキュリティ' }), icon('chevron', 'icon--small')),
+      ),
+    );
+  }
+  return fields;
+}
+
+function mediaImage(src) {
+  const img = el('img', { src, alt: '', decoding: 'async' });
+  img.referrerPolicy = 'no-referrer';
+  img.addEventListener('error', () => img.remove(), { once: true });
+  return img;
+}
+
+export function cardScreen(state, { profile, isMe, backHref }) {
+  const npub = npubOf(profile.pubkey);
+  const address = nip05Parts(profile.nip05);
+  const picture = httpsUrl(profile.picture);
+  const lightning = cleanLine(profile.lud16, 254);
+  // Zap は lud16 があるときだけ押せる（ガイド）。ないときは aria-disabled="true"
+  const actions = (isMe ? MY_ACTIONS : CONTACT_ACTIONS).map((action) => ({
+    ...action,
+    disabled: action.needsLightning ? !lightning : undefined,
+  }));
+  return {
+    bodyClass: 'screen screen--media',
+    nodes: [
+      el('div', { class: 'media-bg', 'aria-hidden': 'true' }, picture ? mediaImage(picture) : null),
+      nav({
+        start: glassCircle({ icon: 'back', label: '戻る', href: backHref, onMedia: true }),
+        end: isMe
+          ? glassCapsule({ text: '編集', onMedia: true })
+          : glassCircle({ icon: 'more', label: 'その他', onMedia: true }),
+      }),
+      el(
+        'main',
+        { class: 'card' },
+        avatar(profile, { size: 'card', transition: true }),
+        el('h1', { class: 'card__name', text: displayName(profile) }),
+        address ? el('p', { class: 'card__nip05', text: address.label }) : null,
+        el('ul', { class: 'actions' }, actions.map(actionItem)),
+        el('section', { class: 'fields' }, ...fieldsFor(state, profile, npub, isMe)),
+      ),
+    ],
+  };
+}
