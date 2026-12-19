@@ -16,7 +16,7 @@ async function openKeys(page) {
 
 // 取り込みの入力欄に貼り付けて、パスキーで取り込む。結果のシートを返す
 async function submitSecret(page, secret) {
-  await page.getByRole('button', { name: '既存の鍵を取り込む' }).click();
+  await page.getByRole('button', { name: '秘密鍵を取り込む' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('秘密鍵').fill(secret);
   await dialog.getByRole('button', { name: 'パスキーで取り込む' }).click();
@@ -90,7 +90,7 @@ test('秘密鍵を取り込む：バックアップを保存するまで完了�
   await openKeys(page);
 
   const dialog = await submitSecret(page, IMPORTED_HEX);
-  await expect(dialog).toContainText('ファイルを保存するまで、完了にはなりません');
+  await expect(dialog).toContainText('ファイルを保存すると、「完了」を押せます');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     dialog.getByRole('button', { name: 'バックアップを保存' }).click(),
@@ -152,7 +152,7 @@ test('鍵とセキュリティの画面は、横にはみ出さない（取り�
   await openKeys(page);
   const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
   expect(await fits()).toBe(true);
-  await page.getByRole('button', { name: '既存の鍵を取り込む' }).click();
+  await page.getByRole('button', { name: '秘密鍵を取り込む' }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   expect(await fits()).toBe(true);
 });
