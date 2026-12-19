@@ -1,5 +1,5 @@
 // #/ で始まるハッシュの経路。深さで進む・戻るの向きを決める。
-const DEPTH = { root: 0, welcome: 0, lists: 0, contacts: 1, list: 1, notFound: 1, card: 2, me: 2 };
+const DEPTH = { root: 0, welcome: 0, lists: 0, contacts: 1, list: 1, notFound: 1, card: 2, me: 2, keys: 3 };
 
 function safeDecode(part) {
   try {
@@ -22,6 +22,7 @@ export function parseRoute(hash) {
   if (head === 'lists' && parts.length === 2) return { name: 'list', d: arg };
   if (head === 'contacts' && parts.length === 1) return { name: 'contacts' };
   if (head === 'me' && parts.length === 1) return { name: 'me' };
+  if (head === 'me' && parts.length === 2 && arg === 'keys') return { name: 'keys' };
   if (head === 'p' && parts.length === 2) return { name: 'card', npub: arg };
   return { name: 'notFound' };
 }

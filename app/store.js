@@ -1,5 +1,6 @@
 // 画面が読む状態。リレーから読んだ内容は sync.js が入れる。sync は読み込みの状態（読んでいる・読めなかった）。
 // people は連絡先とリストの中の人（連絡先でない人も入る）。
+// keys は鍵とセキュリティの状態（開いているシート、処理中、取り込んだ鍵のバックアップ待ち）。
 // signin は初回の画面の状態：対応の確認、処理中、選ぶシートの中身、通知（flow.passkey-signin）。
 const listeners = new Set();
 let state = Object.freeze({
@@ -9,6 +10,7 @@ let state = Object.freeze({
   lists: [],
   signin: Object.freeze({ support: 'checking', busy: false, notice: '', choice: null }),
   sync: Object.freeze({ status: 'idle' }),
+  keys: Object.freeze({ sheet: null, busy: false, notice: '', pending: null, saved: false }),
 });
 
 export function getState() {

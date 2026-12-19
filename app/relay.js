@@ -53,10 +53,13 @@ export function queryRelays(
       finished = true;
       clearTimeout(timer);
       for (const socket of sockets) {
-        try {
-          socket.send(JSON.stringify(['CLOSE', subId]));
-        } catch {
-          // 接続前や切断後は送れない
+        // 開いている接続にだけ CLOSE を送る（閉じた接続に送ると、ブラウザがエラーを出す）
+        if (socket.readyState === 1) {
+          try {
+            socket.send(JSON.stringify(['CLOSE', subId]));
+          } catch {
+            // 送れなくても、結果は変わらない
+          }
         }
         try {
           socket.close();

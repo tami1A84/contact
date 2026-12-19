@@ -25,6 +25,10 @@ npx @design-intelligence/ghost pull <当てはまるID…>
 - リレーからの読み込み（`app/account.js`、`app/sync.js`）は読むだけです。送るのは REQ と CLOSE だけで、EVENT は送りません。受け取ったイベントは `app/events.js` で id と署名を確かめ、頼んだ条件に合うものだけ使います。
 - 読み先は、相手の関係リスト（kind:10002、インデクサー `wss://directory.yabu.me`）の読み先。取れなければ `wss://yabu.me`。「自分だけ」のリストは中身が暗号化されているので読まず、人数は「—」で出します。
 - 読み込みの e2e（`tests/e2e/reads.spec.mjs`）は、リレーを `page.routeWebSocket` で代わりに立てて、署名済みのイベントを返します。パスキーの e2e は、起動後の読み込みがつながらないようにしてあります。
+- 鍵の管理（「マイカード › 鍵とセキュリティ」）：ログアウトは `clearCurrentKeyInfo()`（登録簿は残す）。この端末からの削除は `removeKeyInfo(pubkey, credentialId)`（パスキーは消えない）。`clearStoredKeyInfo()` は全部消すので使わない。
+- 既存の秘密鍵の取り込みは wrap（`createPasskey` のあと `importNostrKey`）。バックアップのファイルを保存するまで完了にしない。取り込むまで、鍵はこの端末に残さない。秘密鍵の文字は、読んだあとすぐに入力欄を空にし、画面にも状態にも残さない。
+- 初回の画面には nsec の入力を置かない（取り込みは「鍵とセキュリティ」に置く）。端末に残っている鍵で入るときも、`useAccount()` で今の鍵にする（ログアウトのあとの再ログインで、今の鍵が消えたままにならないように）。
+- Vercel には `.vercelignore` で、テスト・ガイド・AGENTS.md をデプロイしない。反映されたかは、再デプロイのあと `/AGENTS.md` が 404 になるかで確かめる。
 - 実機（iPhone 12 mini など）で見るときは `npm run serve:lan` を使う（同じ Wi-Fi から `http://<このPCのIP>:4180/`）。http なので Service Worker とホーム画面への追加は動かない。表示と操作の確認だけに使う。
 - パスキーは https か localhost でだけ動く（IPアドレスの場所では作れない）。`npm run serve:lan` の http では、初回の画面が「https でつないだときだけ使えます」と出す。実機でパスキーを確かめるには https の場所が要る（場所を決めるのはオーナー）。
 - パスキーの流れは `app/passkey.js`（SDKの操作）と `app/signin.js`（画面の状態）に分ける。起動時の確認は `isPrfSupported()` を使わない。パスキーが1つもない端末では false になり、新しく始める人を止めてしまう。代わりに `getClientCapabilities()` で見て、PRF の不足は作る・開くときに伝える。

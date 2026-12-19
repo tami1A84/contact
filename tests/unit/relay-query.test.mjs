@@ -14,6 +14,7 @@ class FakeSocket {
     this.url = url;
     this.sent = [];
     this.closed = false;
+    this.readyState = 0;
     FakeSocket.instances.push(this);
   }
   send(text) {
@@ -23,6 +24,7 @@ class FakeSocket {
     this.closed = true;
   }
   open() {
+    this.readyState = 1;
     this.onopen?.();
   }
   receive(data) {
