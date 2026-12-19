@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { planProfileWrite } from '../../app/profile-write.js';
+import { cleanProfileField, PROFILE_FIELDS, planProfileWrite } from '../../app/profile-write.js';
 import { keyFromSeed, signed } from '../support/signing.mjs';
 
 const OWNER = keyFromSeed(0x31);
@@ -71,6 +71,18 @@ test('整えると同じになる項目は、中身をそのまま残す（制�
   assert.equal(content.about, '後');
 });
 
+test('今の基準に合わない項目でも、変えないなら断らない（ほかの項目だけを書ける）', () => {
+  const latest = profileEvent(JSON.stringify({ name: '太郎', website: 'http://old.example.test/', lud16: 'taro' }));
+  const result = planProfileWrite({
+    latest,
+    me: OWNER.pubkey,
+    change: { name: '次郎', website: 'http://old.example.test/', lud16: 'taro' },
+    now: NOW,
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(JSON.parse(result.template.content), { name: '次郎', website: 'http://old.example.test/', lud16: 'taro' });
+});
+
 test('マイカードが無いときは書かない（作るのは今回の対象外）', () => {
   assert.equal(planProfileWrite({ latest: null, me: OWNER.pubkey, change: { name: '太郎' }, now: NOW }).reason, 'no-profile');
 });
@@ -130,4 +142,12 @@ test('自分の公開鍵は、大文字で指定されても作者として一�
   });
   assert.equal(result.ok, true);
   assert.equal(result.changed, true);
+});
+
+test('編集できる項目は4つ。整えた文字は、表示と同じ形になる', () => {
+  assert.deepEqual([...PROFILE_FIELDS], ['name', 'about', 'website', 'lud16']);
+  assert.equal(cleanProfileField('name', '  Ta\u0007ro  '), 'Ta ro');
+  assert.equal(cleanProfileField('website', ' https://a.example.test/ '), 'https://a.example.test/');
+  assert.equal(cleanProfileField('about', 'a\r\nb\u0007'), 'a\nb');
+  assert.equal(cleanProfileField('nip05', 'x'), '');
 });

@@ -1,10 +1,10 @@
-// 連絡先（kind:3）とリスト（kind:30000）の書き込み（flow.contacts-write）。
+// 連絡先（kind:3）、リスト（kind:30000）、リストの削除の依頼（kind:5）、マイカード（kind:0）の書き込み（flow.contacts-write）。
 // 送る直前に、ご自身の書き込み用リレー（kind:10002 の write）と yabu.me から最新を取り直し、
 // いちばん新しいものに差分だけを当てる。署名の結果を確かめてから送り、1つでも受け付けたら成功にする。
 // 読み・署名・送信は deps で受け取る（テストでは差し替える）。このファイルは、鍵にもネットワークにも直接は触れない。
 import { isHex64, isValidEvent, newest } from './events.js';
 import { LIST_KIND } from './read-model.js';
-import { CONTACTS_KIND, planFollowWrite, planListWrite } from './list-write.js';
+import { CONTACTS_KIND, planFollowWrite, planListDelete, planListWrite } from './list-write.js';
 import { PROFILE_KIND, planProfileWrite } from './profile-write.js';
 import { FALLBACK_RELAY, INDEXER_RELAY, normalizeRelayUrl } from './relay-list.js';
 
@@ -64,15 +64,20 @@ function isBase(event, { type, author, d }) {
   return event.kind === LIST_KIND && event.tags.find((tag) => tag[0] === 'd')?.[1] === d;
 }
 
-// 読むときの条件（種類と作者、リストなら d）
+// 読むときの条件（種類と作者、リストなら d）。リストの削除は、消すリストを読んでから決める
 function filterFor(type, author, d) {
-  if (type === 'list') return { kinds: [LIST_KIND], authors: [author], '#d': [d] };
+  if (isListType(type)) return { kinds: [LIST_KIND], authors: [author], '#d': [d] };
   if (type === 'profile') return { kinds: [PROFILE_KIND], authors: [author] };
   return { kinds: [CONTACTS_KIND], authors: [author] };
 }
 
+function isListType(type) {
+  return type === 'list' || type === 'list-delete';
+}
+
 function planFor(type, input) {
   if (type === 'list') return planListWrite(input);
+  if (type === 'list-delete') return planListDelete(input);
   if (type === 'profile') return planProfileWrite(input);
   return planFollowWrite(input);
 }
@@ -97,7 +102,7 @@ async function apply(request, deps) {
   const { type, change = {}, expectExisting = false, confirmed = false } = request;
   const author = typeof request.me === 'string' ? request.me.toLowerCase() : '';
   if (!isHex64(author)) return fail('no-account');
-  if (type === 'list' && (typeof change.d !== 'string' || change.d === '')) return fail('bad-id');
+  if (isListType(type) && (typeof change.d !== 'string' || change.d === '')) return fail('bad-id');
 
   const route = await deps.route(author);
   const urls = writeUrls(route);

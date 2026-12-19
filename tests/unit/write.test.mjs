@@ -339,3 +339,44 @@ test('リストの名前を変える：読み直して一覧が無ければ書�
   assert.equal(result.reason, 'no-latest');
   assert.equal(calls.publish.length, 0);
 });
+
+const del = (change, extra = {}) => ({ type: 'list-delete', me: ME.pubkey, change, expectExisting: true, ...extra });
+
+test('リストの削除：kind:5 を、ご自身の書き込み用リレーと yabu.me に送る。インデクサーには送らない', async () => {
+  const latest = signed(ME.sk, {
+    kind: 30000,
+    created_at: NOW - 100,
+    tags: [['d', 'l-1'], ['title', '家族'], ['p', FRIEND]],
+    content: '',
+  });
+  const { deps, calls } = harness({ events: [latest] });
+  const result = await writeChange(del({ d: 'l-1' }), deps);
+
+  assert.equal(result.ok, true);
+  assert.equal(result.changed, true);
+  assert.deepEqual(calls.query[0].urls, [WRITE_RELAY, YABU]);
+  assert.deepEqual(calls.query[0].filters, [{ kinds: [30000], authors: [ME.pubkey], '#d': ['l-1'] }]);
+  assert.deepEqual(calls.publish[0].urls, [WRITE_RELAY, YABU]);
+  assert.equal(calls.publish[0].urls.includes(INDEXER), false);
+  assert.equal(calls.publish[0].event.kind, 5);
+  assert.equal(calls.publish[0].event.created_at, NOW);
+  assert.deepEqual(calls.publish[0].event.tags, [
+    ['a', `30000:${ME.pubkey}:l-1`],
+    ['k', '30000'],
+  ]);
+});
+
+test('リストの削除：読み直して一覧が無ければ、消す依頼は作らない（no-latest）', async () => {
+  const { deps, calls } = harness({ events: [] });
+  const result = await writeChange(del({ d: 'l-1' }), deps);
+  assert.equal(result.reason, 'no-latest');
+  assert.equal(calls.sign.length, 0);
+  assert.equal(calls.publish.length, 0);
+});
+
+test('リストの削除：どのリレーも受け付けなければ、失敗として返す', async () => {
+  const latest = signed(ME.sk, { kind: 30000, created_at: NOW - 100, tags: [['d', 'l-1']], content: '' });
+  const { deps } = harness({ events: [latest], accept: false });
+  const result = await writeChange(del({ d: 'l-1' }), deps);
+  assert.equal(result.reason, 'rejected');
+});

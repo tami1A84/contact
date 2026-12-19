@@ -18,6 +18,14 @@ const RULES = Object.freeze({
 
 const lower = (value) => String(value ?? '').toLowerCase();
 
+// この画面で変えられる項目。それ以外（nip05・picture など）は、書き込みの中でそのまま残す
+export const PROFILE_FIELDS = Object.freeze(Object.keys(RULES));
+
+// 入れた文字を、表示と同じ形に整える（画面に先に出すときと、保存するときに使う）。'' は、その項目を消す
+export function cleanProfileField(key, value) {
+  return RULES[key]?.clean(value) ?? '';
+}
+
 // 公開するマイカードの下書き。
 //   latest：送る直前に取り直した、ご自身の最新の kind:0。無ければ書かない（ほかの項目を消さないため）。
 //   me：自分の公開鍵（16進）。latest の作者と違えば書かない。
@@ -45,9 +53,9 @@ export function planProfileWrite({ latest, me, change, now }) {
   for (const [key, rule] of Object.entries(RULES)) {
     if (edits[key] === undefined) continue;
     const value = rule.clean(edits[key]);
-    if (value !== '' && !rule.valid(value)) return fail('bad-field');
-    // 変わらない項目は、中身をそのまま残す（整え直して書き換えない）
+    // 変わらない項目は、中身をそのまま残す（整え直して書き換えない）。形が今の基準に合わなくても、触らなければ断らない
     if (typeof data[key] === 'string' && rule.clean(data[key]) === value) continue;
+    if (value !== '' && !rule.valid(value)) return fail('bad-field');
     if (value === '') delete next[key];
     else next[key] = value;
   }

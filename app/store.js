@@ -3,10 +3,12 @@
 // keys は鍵とセキュリティの状態（開いているシート、処理中、取り込んだ鍵のバックアップ待ち）。
 // signin は初回の画面の状態：対応の確認、処理中、選ぶシートの中身、通知（flow.passkey-signin）。
 // write は連絡先とリストの書き込みの状態：開いているシート、送信中の相手、理由、人数の確認（flow.contacts-write）。
-// listsEditing は、リスト画面の「編集」を開いているか（リストの名前を変える。押して「完了」で閉じる）。
+// listsEditing は、リスト画面の「編集」を開いているか（名前を変える・削除・並べ替え。押して「完了」で閉じる）。
+// cardOf は、マイカード（kind:0）が見つかった人の公開鍵。今の人と同じときだけ、マイカードを編集できる（別の人に切り替えたときに残らないように、鍵で持つ）。
 const listeners = new Set();
 let state = Object.freeze({
   me: null,
+  cardOf: null,
   contacts: [],
   people: [],
   lists: [],

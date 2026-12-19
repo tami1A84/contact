@@ -195,6 +195,69 @@ function renameSheet({ list, pending, notice: message }) {
   );
 }
 
+// リストを消す。確認のシート（pattern.lists：削除は確認を経由する）。送って受け付けられたら、一覧から外れる
+function deleteListSheet({ list, pending, notice: message }) {
+  if (!list) {
+    return sheetOf(title('リストが見つかりません'), actionsRow(button({ label: '閉じる', onclick: actions.closeWrite })));
+  }
+  const busy = Boolean(pending);
+  // 人数を出して確認する（flow.contacts-write）。中の人は、連絡先からは外れない
+  const members = list.pubkeys?.length ?? 0;
+  return sheetOf(
+    title('リストを削除しますか'),
+    para(
+      members > 0
+        ? `「${list.title}」（${members}人）を削除します。中の人は、連絡先に残ります。`
+        : `「${list.title}」を削除します。`,
+    ),
+    para('ほかのアプリでは、消えるまで時間がかかることがあります。'),
+    notice(message),
+    actionsRow(
+      button({ label: busy ? '送信中…' : 'リストを削除', destructive: true, disabled: busy, onclick: actions.submitDeleteList }),
+      button({ label: 'やめる', disabled: busy, onclick: actions.closeWrite }),
+    ),
+  );
+}
+
+// マイカードの編集（kind:0）。入れる項目は4つ。ほかの項目は、書き込みの中でそのまま残る
+const PROFILE_ROWS = [
+  { key: 'name', label: '名前' },
+  { key: 'about', label: '自己紹介', multiline: true },
+  { key: 'website', label: 'ウェブサイト', type: 'url', placeholder: 'https://' },
+  { key: 'lud16', label: 'ライトニングアドレス', placeholder: 'name@example.com' },
+];
+
+function profileField({ key, label, type = 'text', placeholder = '', multiline = false, busy }) {
+  const shared = {
+    'aria-label': label,
+    placeholder,
+    autocomplete: 'off',
+    autocorrect: 'off',
+    disabled: busy,
+    oninput: (event) => actions.setProfileField(key, event.currentTarget.value),
+  };
+  // 入力欄の中身は、value の属性ではなく、組み立てたあとに入れる（textarea は属性では入らないため）
+  const input = multiline
+    ? el('textarea', { class: 'keys-input keys-input--area', rows: '3', ...shared })
+    : el('input', { class: 'keys-input', type, autocapitalize: 'off', ...shared });
+  input.value = actions.profileText(key);
+  return el('label', { class: 'sheet__field' }, el('span', { class: 'sheet__label', text: label }), input);
+}
+
+function profileSheet({ pending, notice: message }) {
+  const busy = Boolean(pending);
+  return sheetOf(
+    title('マイカードを編集'),
+    para('変えた項目だけを送ります。確認済みアドレスと写真は、変わりません。'),
+    ...PROFILE_ROWS.map((row) => profileField({ ...row, busy })),
+    notice(message),
+    actionsRow(
+      button({ label: busy ? '送信中…' : '保存', primary: true, disabled: busy, onclick: actions.submitProfile }),
+      button({ label: 'やめる', disabled: busy, onclick: actions.closeWrite }),
+    ),
+  );
+}
+
 // 開いているシートの配列（0か1つ）。main.js が、画面の後ろに足す
 export function writeSheets(state) {
   const { sheet: open, pubkey, listId, pending, notice: message, shrink } = state.write;
@@ -223,6 +286,10 @@ export function writeSheets(state) {
       return [newListSheet(ctx)];
     case 'rename':
       return [renameSheet({ ...ctx, list: state.lists.find((l) => l.d === listId && !l.isPrivate) ?? null })];
+    case 'deleteList':
+      return [deleteListSheet({ ...ctx, list: state.lists.find((l) => l.d === listId && !l.isPrivate) ?? null })];
+    case 'profile':
+      return [profileSheet(ctx)];
     default:
       return [];
   }
