@@ -11,7 +11,6 @@ export const TEXT = {
   unsupported: 'このiPhoneでは使えません。iOS 18以降が必要です',
   insecure: 'パスキーは、https でつないだときだけ使えます',
   createFailed: 'パスキーを作れませんでした',
-  createOnlyHere: 'パスキーは、本番のアドレスでだけ作れます',
   loginFailed: 'パスキーで確認できませんでした',
   openFailed: 'パスキーで開けませんでした',
   failed: 'うまくいきませんでした。もう一度お試しください',
@@ -33,7 +32,6 @@ function enter(keyInfo) {
 }
 
 function describe(error, fallback) {
-  if (error?.message === passkey.NOT_HERE) return TEXT.createOnlyHere;
   if (String(error?.message ?? '').includes('PRF secret not available')) return TEXT.unsupported;
   if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') return fallback;
   return TEXT.failed;
@@ -63,17 +61,17 @@ export function rememberedMe() {
 }
 
 export function startWithNewPasskey() {
-  // 作れない場所（本番のドメインと localhost 以外）では、パスキーを作る前に止める
-  if (!passkey.canCreateHere()) return patchSignin({ notice: TEXT.createOnlyHere });
+  // 作れない場所（本番のドメインと localhost 以外）では、何も出さずに止める（パスキーを作る前に）
+  if (!passkey.canCreateHere()) return undefined;
   return attempt(TEXT.createFailed, async () => {
     enter(await passkey.createAccount());
   });
 }
 
 // 既存の鍵ではじめる：鍵とセキュリティと同じ取り込みのシートを開く（完了は、バックアップを保存してから）。
-// 作れない場所では、シートを開く前に止める（取り込んでも、パスキーは作れないため）
+// 作れない場所では、何も出さずに止める（シートを開かない。取り込んでも、パスキーは作れないため）
 export function startWithExistingKey() {
-  if (!passkey.canCreateHere()) return patchSignin({ notice: TEXT.createOnlyHere });
+  if (!passkey.canCreateHere()) return undefined;
   return openImport();
 }
 

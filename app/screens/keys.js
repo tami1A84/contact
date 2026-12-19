@@ -30,10 +30,6 @@ export function importSheet({ busy, notice }) {
   return sheet(
     { labelledBy: 'sheet-title', oncancel: keys.closeSheet },
     el('h2', { id: 'sheet-title', class: 'sheet__title', text: '秘密鍵を取り込む' }),
-    el('p', {
-      class: 'sheet__text',
-      text: 'nsec で始まる秘密鍵か、64文字の16進数を貼り付けてください。新しいパスキーで暗号化して、この端末に保存します。',
-    }),
     input,
     notice ? el('p', { class: 'sheet__notice', role: 'status', text: notice }) : null,
     el(
