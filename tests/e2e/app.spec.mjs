@@ -141,6 +141,8 @@ test('連絡先カード：アクションは4つ、色はそろえる（Zapだ�
     expect(style.background).toBe(styles[0].background);
     if (style.stroke !== undefined) expect(style.stroke).toBe(styles[0].stroke);
   }
+  // 連絡先カードのボタンは文字のラベルを出さない（オーナーの答え、2026-12-20）。名前は aria-label で持つ（上の getByRole）
+  expect(await page.locator('.action__label').count()).toBe(0);
   expect(styles[0].color).not.toMatch(/242, 181, 68|183, 121, 31/);
   expect(errors).toEqual([]);
 });
