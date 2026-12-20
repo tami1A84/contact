@@ -160,7 +160,7 @@ export function listsScreen(state) {
       }),
       el(
         'main',
-        { class: 'page-grouped column' },
+        { class: 'page-grouped page-lists column' },
         el(
           'a',
           { class: 'cell', href: '#/contacts' },
