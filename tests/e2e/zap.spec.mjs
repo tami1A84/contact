@@ -115,14 +115,14 @@ test('Zap：NWC で払う。依頼は署名して相手の読み先へ、払い�
 
   // マイカードの編集で、ウォレットを登録する。保存を押すと、ウォレットに問い合わせてから保存して閉じる（ボタンは「保存」ひとつ）
   await page.getByRole('button', { name: '編集', exact: true }).click();
-  let sheet = page.getByRole('dialog');
+  let sheet = page.getByRole('main');
   await sheet.getByLabel('ウォレットの接続情報').fill(NWC_URI);
   await sheet.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/me$/);
   expect(await page.evaluate((key) => localStorage.getItem(key), `contacts.nwc.${me.pubkey}`)).toBe(NWC_URI);
   // 開き直すと、つながっていることが見える（ホストの名前だけ）。入れた欄は空に戻る
   await page.getByRole('button', { name: '編集', exact: true }).click();
-  sheet = page.getByRole('dialog');
+  sheet = page.getByRole('main');
   await expect(sheet.getByText(`つながっています（リレー：${NWC_HOST}）。`)).toBeVisible();
   await expect(sheet.getByLabel('ウォレットの接続情報')).toHaveValue('');
   // 保存のボタンより上に出ている。ウォレットの欄を画面に入れてから撮る（シートの中で、下にスクロールしている）
@@ -136,7 +136,7 @@ test('Zap：NWC で払う。依頼は署名して相手の読み先へ、払い�
     for (const event of relay.published) expect(JSON.stringify(event)).not.toContain(CLIENT_SECRET);
   }
   await sheet.getByRole('button', { name: 'やめる', exact: true }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/me$/);
 
   // 相手（Alice）を連絡先に入れて、カードの Zap を押す
   await addContact(page, ALICE.pubkey);
@@ -355,11 +355,11 @@ test('マイカードの保存：ウォレットが返事をすると、接続�
   const { errors, yabu, me } = await start(page, context, { wallet });
   await putMyCard(page, yabu, me, '太郎');
   await page.getByRole('button', { name: '編集', exact: true }).click();
-  const sheet = page.getByRole('dialog');
+  const sheet = page.getByRole('main');
   await sheet.getByLabel('名前', { exact: true }).fill('次郎');
   await sheet.getByLabel('ウォレットの接続情報').fill(NWC_URI);
   await sheet.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/me$/);
   expect(await page.evaluate((key) => localStorage.getItem(key), `contacts.nwc.${me.pubkey}`)).toBe(NWC_URI);
   const sent = yabu.published.filter((event) => event.kind === 0 && event.pubkey === me.pubkey).at(-1);
   expect(JSON.parse(sent.content).name).toBe('次郎');
@@ -375,7 +375,7 @@ test('マイカードの保存：ウォレットが返事をしなければ、�
   const { errors, yabu, me } = await start(page, context, { wallet });
   await putMyCard(page, yabu, me, '太郎');
   await page.getByRole('button', { name: '編集', exact: true }).click();
-  const sheet = page.getByRole('dialog');
+  const sheet = page.getByRole('main');
   await sheet.getByLabel('名前', { exact: true }).fill('次郎');
   await sheet.getByLabel('ウォレットの接続情報').fill(NWC_URI);
   await sheet.getByRole('button', { name: '保存', exact: true }).click();
@@ -402,7 +402,7 @@ test('マイカードの保存：接続情報の形が違うときは、何も�
   const { errors, yabu, me } = await start(page, context, { wallet });
   await putMyCard(page, yabu, me, '太郎');
   await page.getByRole('button', { name: '編集', exact: true }).click();
-  const sheet = page.getByRole('dialog');
+  const sheet = page.getByRole('main');
   await sheet.getByLabel('名前', { exact: true }).fill('次郎');
   await sheet.getByLabel('ウォレットの接続情報').fill('https://example.com/not-a-wallet');
   await sheet.getByRole('button', { name: '保存', exact: true }).click();

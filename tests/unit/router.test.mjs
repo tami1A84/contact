@@ -23,3 +23,10 @@ test('追加のリンク（#/add/<Nostr ID>）は、追加の画面を開く経�
   assert.deepEqual(parseRoute('#/add'), { name: 'notFound' });
   assert.deepEqual(parseRoute('#/add/npub1example/extra'), { name: 'notFound' });
 });
+
+test('マイカードの編集は、マイカードの下の画面（#/me/edit）。直接開いた経路も、この画面として読む', () => {
+  assert.deepEqual(parseRoute('#/me/edit'), { name: 'profileEdit' });
+  assert.deepEqual(parseRoute('#/me/keys'), { name: 'keys' });
+  assert.equal(isShallowerThan('#/me', '#/me/edit'), true);
+  assert.equal(isShallowerThan('#/me/edit', '#/me'), false);
+});

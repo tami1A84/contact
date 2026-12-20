@@ -7,7 +7,6 @@ import { qrBox } from '../qr.js';
 import { scanVideo } from '../qr-scan.js';
 import { knownPeople } from '../store.js';
 import { SATS_PRESETS } from '../zap.js';
-import { nwcStatus } from '../nwc-store.js';
 import * as actions from '../write-actions.js';
 
 const TITLE_ID = 'write-title';
@@ -284,73 +283,6 @@ function deleteListSheet({ list, pending, notice: message }) {
   );
 }
 
-// マイカードの編集（kind:0）。入れる項目は4つ。ほかの項目は、書き込みの中でそのまま残る
-const PROFILE_ROWS = [
-  { key: 'name', label: '名前' },
-  { key: 'about', label: '自己紹介', multiline: true },
-  { key: 'website', label: 'ウェブサイト', type: 'url', placeholder: 'https://' },
-  { key: 'lud16', label: 'ライトニングアドレス', placeholder: 'name@example.com' },
-];
-
-function profileField({ key, label, type = 'text', placeholder = '', multiline = false, busy }) {
-  const shared = {
-    'aria-label': label,
-    placeholder,
-    autocomplete: 'off',
-    autocorrect: 'off',
-    disabled: busy,
-    oninput: (event) => actions.setProfileField(key, event.currentTarget.value),
-  };
-  // 入力欄の中身は、value の属性ではなく、組み立てたあとに入れる（textarea は属性では入らないため）
-  const input = multiline
-    ? el('textarea', { class: 'keys-input keys-input--area', rows: '3', ...shared })
-    : el('input', { class: 'keys-input', type, autocapitalize: 'off', ...shared });
-  input.value = actions.profileText(key);
-  return el('label', { class: 'sheet__field' }, el('span', { class: 'sheet__label', text: label }), input);
-}
-
-function profileSheet({ state, pending, notice: message, nwcNotice }) {
-  const busy = Boolean(pending);
-  return sheetOf(
-    title('マイカードを編集'),
-    para('変えた項目だけを送ります。確認済みアドレスと写真は、変わりません。'),
-    ...PROFILE_ROWS.map((row) => profileField({ ...row, busy })),
-    notice(message),
-    // ウォレットは、下の保存で一緒に確かめて保存する（返事があったときだけ）。保存・やめるの並びは、シートの最後のまま
-    nwcBlock({ status: nwcStatus(state.me.pubkey), notice: nwcNotice }),
-    actionsRow(
-      button({ label: busy ? '送信中…' : '保存', primary: true, disabled: busy, onclick: actions.submitProfile }),
-      button({ label: 'やめる', disabled: busy, onclick: actions.closeWrite }),
-    ),
-  );
-}
-
-// マイカードの編集の中：ウォレット（Nostr Wallet Connect）。接続情報はこの端末にだけ保存する（kind:0 にもリレーにも出さない）。
-// 表示は、つながっているかと、ウォレットのリレーのホスト名だけ（接続情報の文字列は出さない）
-function nwcBlock({ status, notice: message }) {
-  const input = el('input', {
-    class: 'keys-input',
-    type: 'password',
-    'aria-label': 'ウォレットの接続情報',
-    placeholder: 'nostr+walletconnect://…',
-    autocomplete: 'off',
-    autocorrect: 'off',
-    autocapitalize: 'off',
-    spellcheck: 'false',
-    oninput: (event) => actions.setNwcDraft(event.currentTarget.value),
-  });
-  input.value = actions.nwcText();
-  return el(
-    'section',
-    { class: 'sheet__group', 'aria-label': 'ウォレット（Nostr Wallet Connect）' },
-    el('p', { class: 'sheet__label', text: 'ウォレット（Nostr Wallet Connect）' }),
-    para(status.connected ? `つながっています（リレー：${status.host}）。` : 'つながっていません。'),
-    el('label', { class: 'sheet__field' }, el('span', { class: 'sheet__label', text: '接続情報' }), input),
-    notice(message),
-    status.connected ? actionsRow(button({ label: '接続を外す', destructive: true, onclick: actions.forgetNwc })) : null,
-  );
-}
-
 // 送っている間は、Escape で閉じない（払いの結果を、このシートで見届けられるように）。それ以外は、ふつうに閉じる
 function zapSheetOf(busy, ...children) {
   return sheet(
@@ -480,8 +412,6 @@ export function writeSheets(state) {
       return [renameSheet({ ...ctx, list: state.lists.find((l) => l.d === listId && !l.isPrivate) ?? null })];
     case 'deleteList':
       return [deleteListSheet({ ...ctx, list: state.lists.find((l) => l.d === listId && !l.isPrivate) ?? null })];
-    case 'profile':
-      return [profileSheet(ctx)];
     case 'zap':
       return [zapSheet(ctx)];
     default:

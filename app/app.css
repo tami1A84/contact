@@ -557,6 +557,8 @@ a.field { text-decoration: none; color: inherit; }
 .sheet__label { font: var(--text-label); color: var(--label-secondary); }
 .sheet__field .keys-input { margin: 0; }
 .keys-input--area { min-height: calc(var(--hit-min) * 1.6); resize: vertical; line-height: 1.4; }
+/* マイカードの編集のページ：ページの地（bg-grouped）と同じ色だと入力欄が見えないので、面の色に */
+.profile-edit .keys-input { background: var(--surface); }
 
 /* Nostr ID の入力欄の右端のカメラ（QRコードを読む）。押せる領域は --hit-min */
 .sheet__input { position: relative; margin: 0 0 var(--gap-md); }
