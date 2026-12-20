@@ -63,6 +63,11 @@ export function goBack(parentHash) {
   replaceHash(parentHash, 'back');
 }
 
+// 戻るボタンが履歴を戻る場合か（一つ前が今より浅い画面か）。戻れないときは、親の画面に置き換える
+export function backIsHistory() {
+  return isShallowerThan(history.state?.from ?? null, location.hash);
+}
+
 // 今の項目を別の場所に置き換える（履歴は増やさない）。ログイン・ログアウト・取り込みのあとに使う
 export function replaceHash(hash, direction = 'none') {
   if (location.hash === hash) return;

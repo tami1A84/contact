@@ -3,7 +3,7 @@
 // 押した処理の中で Face ID の準備を始め（passkey.unlockForWrite）、そのあとで最新を読んで書く（write.js）。
 // 送る前に画面へ反映し（楽観的な更新）、失敗したら元に戻して理由を出す。成功したら、リレーから読み直す。
 import { getState, knownPeople, setState } from './store.js';
-import { replaceHash } from './history.js';
+import { backIsHistory, goBack, replaceHash } from './history.js';
 import { reasonText, writeChange } from './write.js';
 import { newListId } from './list-write.js';
 import { cleanProfileField, PROFILE_FIELDS } from './profile-write.js';
@@ -60,6 +60,9 @@ let nwcDraft = '';
 let zapRun = 0;
 // ウォレットの確かめの番号。閉じたり、開き直したりしたら進め、古い確かめの結果は保存しない
 let walletRun = 0;
+let profileEditing = false; // マイカードの編集のページを開いている（#/me/edit。離れたら閉じる）
+const PROFILE_EDIT_HASH = '#/me/edit';
+const PROFILE_HOME_HASH = '#/me';
 
 export const draftText = () => draft;
 export function setDraft(text) {
@@ -458,10 +461,14 @@ export function openProfileEdit() {
   retry = null;
   nwcDraft = '';
   walletRun += 1;
-  patchWrite({ ...CLOSED, sheet: 'profile' });
+  patchWrite({ ...CLOSED });
+  // 組み直し（同期）で中身を捨てないように、印は画面を組んだあとに付ける
+  profileEditing = true;
+  // 編集は、下から出るシートではなく、ひとつの画面で開く（#/me/edit）。履歴に入るので、戻ると、マイカードに戻る
+  location.hash = PROFILE_EDIT_HASH;
 }
 
-// 保存（マイカードの編集のシートの、ひとつだけの保存）。開いたときと違う項目だけを送る。知らない項目（写真・確認済みアドレスなど）は、書き込みの中でそのまま残る。
+// 保存（マイカードの編集のページの、ひとつだけの保存）。開いたときと違う項目だけを送る。知らない項目（写真・確認済みアドレスなど）は、書き込みの中でそのまま残る。
 // ウォレットの接続情報が入っていれば、保存のときにウォレットに問い合わせ、返事があったときだけこの端末に保存して閉じる。
 // マイカードの変更は、ウォレットの結果に関係なく残る
 export function submitProfile() {
@@ -498,11 +505,11 @@ export function submitProfile() {
   });
 }
 
-// マイカードが保存できたあと。ウォレットの入力がなければ閉じる。あれば、ウォレットを確かめるまで、シートは開いたままにする
+// マイカードが保存できたあと。ウォレットの入力がなければ、マイカードに戻る。あれば、ウォレットを確かめるまで、ページは開いたままにする
 function afterProfileSaved(pubkey) {
   const wallet = nwcDraft.trim();
   if (wallet === '') {
-    closeWrite();
+    leaveProfileEdit();
     syncAccount();
     return;
   }
@@ -538,7 +545,7 @@ function finishWalletCheck(run, pubkey, uri, error) {
     patchWrite({ nwcNotice: saveError?.code === 'save-failed' ? TEXT.nwcSaveFailed : TEXT.nwcBad });
     return;
   }
-  closeWrite();
+  leaveProfileEdit();
 }
 
 // 確かめられなかったときの知らせ。返事がない、時間切れ、読めない返事は、どれも「返事がなかった」として扱う
@@ -667,4 +674,37 @@ export function forgetNwc() {
 // main.js の hashchange から呼ぶ。アプリが自分で置き換えたとき（ログインのあと、追加のリンクを開いたあと）は呼ばない
 export function closeSheetOnLeave() {
   if (writeNow().sheet !== null) closeWrite();
+}
+
+// 画面を組むたびに呼ぶ。マイカードの編集のページから離れていたら、編集の中身を捨てる（置き換えで離れたときも捨てる）
+export function syncProfileEdit(route) {
+  if (profileEditing && route.name !== 'profileEdit') resetProfileEdit();
+}
+
+// マイカードの編集のページを開いているか（#/me/edit は、開いたときの続きでだけ出す）
+export function profileEditOpen() {
+  return profileEditing;
+}
+
+// マイカードの編集のページを閉じる（やめる・戻る・保存できたとき）。開いていなければ何もしない（終わった保存や確かめが、別の画面を動かさないように）。
+// 履歴が戻れるときは戻る（組み直しで中身を捨てる）。戻れないときは、ここで捨てて、マイカードに置き換える
+export function leaveProfileEdit() {
+  if (!profileEditing) return;
+  walletRun += 1; // 確かめている途中なら、その結果は保存しない（閉じたのは、やめたのと同じ）
+  if (backIsHistory()) {
+    goBack(PROFILE_HOME_HASH);
+    return;
+  }
+  resetProfileEdit();
+  replaceHash(PROFILE_HOME_HASH, 'back');
+}
+
+// 編集の中身を捨てる。確かめの途中なら、その結果は保存しない（walletRun を進める）
+function resetProfileEdit() {
+  profileEditing = false;
+  profileStart = {};
+  profileDraft = {};
+  retry = null;
+  nwcDraft = '';
+  walletRun += 1;
 }

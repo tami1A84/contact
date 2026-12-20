@@ -540,8 +540,9 @@ test('マイカードを編集：変えた項目だけを送る。写真と確�
 
   // 編集を開くと、今の値が入っている
   await page.getByRole('button', { name: '編集', exact: true }).click();
-  const sheet = page.getByRole('dialog');
-  await expect(sheet.getByRole('heading', { name: 'マイカードを編集' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/me\/edit$/);
+  const sheet = page.getByRole('main');
+  await expect(page.getByRole('heading', { name: 'マイカードを編集' })).toBeVisible();
   await expect(sheet.getByRole('textbox', { name: '名前' })).toHaveValue('太郎');
   await expect(sheet.getByRole('textbox', { name: '自己紹介' })).toHaveValue('はじめまして');
   await expect(sheet.getByRole('textbox', { name: 'ウェブサイト' })).toHaveValue('https://taro.example.test/');
@@ -559,9 +560,9 @@ test('マイカードを編集：変えた項目だけを送る。写真と確�
   await sheet.getByRole('textbox', { name: '名前' }).fill('太郎二世');
   await sheet.getByRole('textbox', { name: 'ウェブサイト' }).fill('');
   await page.waitForTimeout(900);
-  await page.screenshot({ path: testInfo.outputPath('profile-sheet.png') });
+  await page.screenshot({ path: testInfo.outputPath('profile-page.png') });
   await sheet.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/me$/);
   await expect(page.getByRole('heading', { name: '太郎二世' })).toBeVisible();
 
   // 送った内容：変えた項目だけが変わり、写真・確認済みアドレス・独自の項目は残る

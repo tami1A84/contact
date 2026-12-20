@@ -12,7 +12,8 @@ import { cardScreen } from './screens/card.js';
 import { notFoundScreen } from './screens/notfound.js';
 import { keysScreen } from './screens/keys.js';
 import { writeSheets } from './screens/write-sheets.js';
-import { closeSheetOnLeave, openAddFromLink } from './write-actions.js';
+import { closeSheetOnLeave, openAddFromLink, profileEditOpen, syncProfileEdit } from './write-actions.js';
+import { profileEditScreen } from './screens/profile-edit.js';
 import { rememberPendingAdd, takePendingAdd } from './add-link.js';
 import { followVisualViewport } from './keyboard.js';
 
@@ -58,6 +59,8 @@ function build(route, state) {
       return state.me ? cardScreen(state, { profile: state.me, isMe: true, backHref: '#/contacts' }) : welcomeScreen(state);
     case 'keys':
       return keysScreen(state);
+    case 'profileEdit':
+      return profileEditScreen(state);
     case 'add':
       // 追加のリンクは、開いたときに追加の画面を出して #/contacts に置き換える（applyAddLink）。ここに来るのは、その途中だけ
       return contactsScreen(state);
@@ -82,7 +85,14 @@ function render(direction, { animate }) {
     try {
       if (currentHash !== null) scrollMemory.set(currentHash, window.scrollY);
       // 組む場所は、組むときの場所で決める（後から動いた切り替えが、前の画面を出さないように）
-      const { bodyClass, nodes } = build(parseRoute(location.hash), getState());
+      const route = parseRoute(location.hash);
+      // 編集のページから離れていれば、編集の中身を捨てる。開いたときの続きでだけ出す（直接開いた・読み直したときは、マイカードに戻す）
+      syncProfileEdit(route);
+      if (route.name === 'profileEdit' && !profileEditOpen()) {
+        replaceHash('#/me');
+        return;
+      }
+      const { bodyClass, nodes } = build(route, getState());
       document.body.className = bodyClass;
       // 書き込みのシートは、どの画面の上にも、状態があるときだけ出す（write-actions.js で開く）
       app.replaceChildren(...nodes, ...writeSheets(getState()));
