@@ -2,7 +2,7 @@
 // ここではモックの値だけを使う（ブラウザや本物のリレーには触らない）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { POST_ORIGIN, postPersonUrl } from '../../app/post-link.js';
+import { POST_ORIGIN, noteAction, postPersonUrl } from '../../app/post-link.js';
 
 const HEX = 'a'.repeat(64);
 
@@ -23,4 +23,12 @@ test('形が合わないものは作らない（npub、長さが違う、16進�
   assert.equal(postPersonUrl(''), null);
   assert.equal(postPersonUrl(undefined), null);
   assert.equal(postPersonUrl(null), null);
+});
+
+test('ノートのボタン：形が合う公開鍵なら、その人のページを押せる', () => {
+  assert.deepEqual(noteAction(HEX), { href: `https://www.npost.xyz/#/person/${HEX}`, disabled: false });
+});
+
+test('ノートのボタン：形が合わない公開鍵なら、押せない（href なし）', () => {
+  assert.deepEqual(noteAction('npub1mock'), { href: null, disabled: true });
 });

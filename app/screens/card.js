@@ -10,7 +10,7 @@ import { avatar, glassCapsule, glassCircle, nav } from '../components.js';
 import { cleanBody, cleanLine, displayName, httpsUrl, nip05Parts, npubOf, shortNpub } from '../format.js';
 import { addLinkFor } from '../add-link.js';
 import { copyText, shareOrCopy } from '../share.js';
-import { postPersonUrl } from '../post-link.js';
+import { noteAction } from '../post-link.js';
 import { openAdd, openMenu, openMyQr, openProfileEdit, openRemove } from '../write-actions.js';
 
 // 共有の結果（コピーしました など）は、ラベルの下に重ねて短く出す（トーストは使わない。ガイド：platform.safari）。
@@ -58,7 +58,7 @@ function contactActions(npub, pubkey) {
     { label: 'メッセージ', icon: 'msg' },
     { label: 'Zap', icon: 'zap', needsLightning: true },
     { label: SHARE_LABEL, icon: 'share', notice: true, onClick: (noticeEl) => copyContactNpub(npub, noticeEl) },
-    { label: 'ノート', href: postPersonUrl(pubkey), image: POST_ICON },
+    { label: 'ノート', ...noteAction(pubkey), image: POST_ICON },
   ];
 }
 
@@ -196,10 +196,10 @@ export function cardScreen(state, { profile, isMe, backHref }) {
   const address = nip05Parts(profile.nip05);
   const picture = httpsUrl(profile.picture);
   const lightning = cleanLine(profile.lud16, 254);
-  // Zap は lud16 があるときだけ押せる（ガイド）。ないときは aria-disabled="true"
+  // Zap は lud16 があるときだけ押せる（ガイド）。ないときは aria-disabled="true"。ノートは公開鍵の形が合わないときだけ押せない（noteAction）
   const actions = (isMe ? myActions(npub) : contactActions(npub, profile.pubkey)).map((action) => ({
     ...action,
-    disabled: action.needsLightning ? !lightning : undefined,
+    disabled: action.needsLightning ? !lightning : action.disabled,
   }));
   // 連絡先に入っているか（書き込みの操作を、入っているかで切り替える）
   const isContact = !isMe && state.contacts.some((person) => person.pubkey === profile.pubkey);

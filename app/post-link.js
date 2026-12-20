@@ -8,3 +8,9 @@ export function postPersonUrl(pubkey) {
   if (typeof pubkey !== 'string' || !/^[0-9a-f]{64}$/i.test(pubkey)) return null;
   return `${POST_ORIGIN}/#/person/${pubkey.toLowerCase()}`;
 }
+
+// ノートのボタン：押し先と、押せるか。公開鍵の形が合わないときは押せない（Zap と同じ見た目にする）
+export function noteAction(pubkey) {
+  const href = postPersonUrl(pubkey);
+  return { href, disabled: href === null };
+}
