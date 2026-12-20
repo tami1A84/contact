@@ -62,7 +62,7 @@ materials:
 
     <ul class="actions">
       <li><a class="glass glass--action glass--on-media" href="nostr:{npub}" aria-label="メッセージ"><svg class="icon" aria-hidden="true"></svg></a></li>
-      <li><button class="glass glass--action glass--on-media" type="button" aria-label="Zap" aria-disabled="{noLud16}"><svg class="icon icon--zap" aria-hidden="true"></svg></button></li>
+      <li><button class="glass glass--action glass--on-media" type="button" aria-label="Zap" aria-disabled="{noLud16}"><svg class="icon" aria-hidden="true"></svg></button></li>
       <li><button class="glass glass--action glass--on-media" type="button" aria-label="共有"><svg class="icon" aria-hidden="true"></svg></button></li>
       <li><a class="glass glass--action glass--on-media" href="https://www.npost.xyz/#/person/{pubkeyHex}" aria-label="ノート"><img class="action__image" src="./icons/post-icon.png" alt="" width="60" height="60"></a></li>
     </ul>
