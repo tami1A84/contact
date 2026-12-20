@@ -15,7 +15,7 @@ materials:
 
 アクションボタンは、その人に対してできることを最大4つ並べる。
 メッセージ、Zap、共有、ノートの順。Nostrの外のアプリに渡すものは、
-`nostr:` や `lightning:` のURIで開く。
+`nostr:` や `lightning:` のURIで開く。ノートは Post（www.npost.xyz）のその人のページを https で開く。
 
 ## Rules
 
@@ -27,7 +27,7 @@ materials:
   確認済みアドレス（あれば。`foundation.identity` に従う）。
 - アクションボタン：`--action-button` の円形のガラス、各ボタンの下に `--text-label` でラベルを付ける。
   メッセージ（`nostr:` で開く）、Zap（lud16があるときだけ押せる。ないときは押せない見た目にし、`aria-disabled="true"`）、
-  共有（npub の文字列をコピーし、ラベルの下に「コピーしました」を2秒出す。コピーできないときは「コピーできません」。共有シートは使わない）、ノート（`https://njump.me/<npub>` を開く。Nostrアプリが入っていれば、そちらに渡せる）。並び順と位置は固定する。
+  共有（npub の文字列をコピーし、ラベルの下に「コピーしました」を2秒出す。コピーできないときは「コピーできません」。共有シートは使わない）、ノート（Post のその人のページ `https://www.npost.xyz/#/person/<公開鍵の16進>` を開く。アイコンは Post のアプリアイコンの画像を円に切り抜いたもの。色は変えない）。並び順と位置は固定する。
 - 連絡先に入っていない人：アクションボタンの下に主ボタン「連絡先に追加」を置く。
 - 項目カード（`--surface-on-media`、`--radius-surface`）の並び：
   Nostr ID（等幅、省略表示、タップでコピー）→ 確認済みアドレス → ライトニングアドレス → ウェブサイト →
@@ -62,7 +62,7 @@ materials:
       <li><a class="glass glass--action glass--on-media" href="nostr:{npub}"><svg class="icon" aria-hidden="true"></svg><span>メッセージ</span></a></li>
       <li><a class="glass glass--action glass--on-media" href="lightning:{lud16}" aria-disabled="{noLud16}"><svg class="icon icon--zap" aria-hidden="true"></svg><span>Zap</span></a></li>
       <li><button class="glass glass--action glass--on-media" type="button"><svg class="icon" aria-hidden="true"></svg><span>共有</span></button></li>
-      <li><a class="glass glass--action glass--on-media" href="https://njump.me/{npub}"><svg class="icon" aria-hidden="true"></svg><span>ノート</span></a></li>
+      <li><a class="glass glass--action glass--on-media" href="https://www.npost.xyz/#/person/{pubkeyHex}" aria-label="ノート"><img class="action__image" src="./icons/post-icon.png" alt="" width="60" height="60"></a><span>ノート</span></li>
     </ul>
 
     <section class="fields">

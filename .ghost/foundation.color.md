@@ -8,6 +8,7 @@ materials:
 > `--tint` は文字と同じ黒（ダークは白）、`--destructive`・`--verified`・`--zap` も同じ色。
 > 危ない操作は色ではなく、文言と確認のシートで伝える。入力欄の縁は `--focus-ring`（灰色）。
 > 文字のないアバターは灰色（`--avatar-fallback-s: 0%`）。アイコンは黒い地に白い「連」。
+> 例外：連絡先カードのノートの Post のアイコン（pattern.contact-card）。ほかのアプリの印なので、色を変えない。
 
 ## Usage
 
