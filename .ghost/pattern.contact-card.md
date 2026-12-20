@@ -15,7 +15,7 @@ materials:
 
 アクションボタンは、その人に対してできることを最大4つ並べる。
 メッセージ、Zap、共有、ノートの順。Nostrの外のアプリに渡すものは、
-`nostr:` や `lightning:` のURIで開く。
+`nostr:` や `lightning:` のURIで開く。ノートは Post（www.npost.xyz）のその人のページを https で開く。
 
 ## Rules
 
@@ -25,16 +25,16 @@ materials:
   他人のカードなら「…」メニュー（リストに追加、連絡先から削除）。
 - 中央：アバター（`--avatar-card`、円、`view-transition-name` は一覧の行と同じ）、名前（`--text-display`）、
   確認済みアドレス（あれば。`foundation.identity` に従う）。
-- アクションボタン：`--action-button` の円形のガラス、各ボタンの下に `--text-label` でラベルを付ける。
+- アクションボタン：`--action-button` の円形のガラス。文字のラベルは出さず（マイカードも連絡先カードも。オーナーの答え、2026-12-20）、各ボタンに `aria-label` を付ける（連絡先カードは メッセージ・Zap・共有・ノート、マイカードは 共有・QRコード。foundation.controls の決まり）。
   メッセージ（`nostr:` で開く）、Zap（lud16があるときだけ押せる。ないときは押せない見た目にし、`aria-disabled="true"`）、
-  共有（npub の文字列をコピーし、ラベルの下に「コピーしました」を2秒出す。コピーできないときは「コピーできません」。共有シートは使わない）、ノート（`https://njump.me/<npub>` を開く。Nostrアプリが入っていれば、そちらに渡せる）。並び順と位置は固定する。
+  共有（npub の文字列をコピーし、ボタンの下に「コピーしました」を2秒出す。コピーできないときは「コピーできません」。共有シートは使わない）、ノート（Post のその人のページ `https://www.npost.xyz/#/person/<公開鍵の16進>` を開く。アイコンは Post のアプリアイコンの画像を円に切り抜いたもの。色は変えない）。並び順と位置は固定する。
 - 連絡先に入っていない人：アクションボタンの下に主ボタン「連絡先に追加」を置く。
 - 項目カード（`--surface-on-media`、`--radius-surface`）の並び：
   Nostr ID（等幅、省略表示、タップでコピー）→ 確認済みアドレス → ライトニングアドレス → ウェブサイト →
   自己紹介 → 入っているリスト。各カードは、上にラベル（`--text-label`、`--label-secondary-on-media`）、下に値。
   値がない項目のカードは出さない。
 - 連絡先に入っている人：最後に「連絡先から削除」（`--destructive` の文字）。確認を経て `flow.contacts-write` に従う。
-- マイカード：アクションボタンの代わりに「共有」（追加のリンク `#/add/<npub>` を `navigator.share` で共有シートに渡す。使えないときはリンクをコピーする）と「QRコード」（Nostr IDのQR）を出し、項目カードの最後に「鍵とセキュリティ ›」を置く。
+- マイカード：アクションボタンの代わりに「共有」（追加のリンク `#/add/<npub>` を `navigator.share` で共有シートに渡す。使えないときはリンクをコピーし、結果（「コピーしました」など）をボタンの下に2秒出す）と「QRコード」（Nostr IDのQR）を出し、項目カードの最後に「鍵とセキュリティ ›」を置く。ラベルは出さない（上のアクションボタンの決まり）。
 
 ## Never
 
@@ -59,10 +59,10 @@ materials:
     <p class="card__nip05">{nip05}</p>
 
     <ul class="actions">
-      <li><a class="glass glass--action glass--on-media" href="nostr:{npub}"><svg class="icon" aria-hidden="true"></svg><span>メッセージ</span></a></li>
-      <li><a class="glass glass--action glass--on-media" href="lightning:{lud16}" aria-disabled="{noLud16}"><svg class="icon icon--zap" aria-hidden="true"></svg><span>Zap</span></a></li>
-      <li><button class="glass glass--action glass--on-media" type="button"><svg class="icon" aria-hidden="true"></svg><span>共有</span></button></li>
-      <li><a class="glass glass--action glass--on-media" href="https://njump.me/{npub}"><svg class="icon" aria-hidden="true"></svg><span>ノート</span></a></li>
+      <li><a class="glass glass--action glass--on-media" href="nostr:{npub}" aria-label="メッセージ"><svg class="icon" aria-hidden="true"></svg></a></li>
+      <li><a class="glass glass--action glass--on-media" href="lightning:{lud16}" aria-label="Zap" aria-disabled="{noLud16}"><svg class="icon icon--zap" aria-hidden="true"></svg></a></li>
+      <li><button class="glass glass--action glass--on-media" type="button" aria-label="共有"><svg class="icon" aria-hidden="true"></svg></button></li>
+      <li><a class="glass glass--action glass--on-media" href="https://www.npost.xyz/#/person/{pubkeyHex}" aria-label="ノート"><img class="action__image" src="./icons/post-icon.png" alt="" width="60" height="60"></a></li>
     </ul>
 
     <section class="fields">

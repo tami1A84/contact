@@ -1,5 +1,5 @@
 // 連絡先カード（1人の詳細）とマイカード（pattern.contact-card）
-// 上に並ぶアクションボタンのうち、メッセージ・Zap・ノートは見た目だけ（機能は付けない）。
+// 上に並ぶアクションボタンのうち、メッセージ・Zap は見た目だけ（機能は付けない）。ノートは Post のその人のページを開く（issue #23。app/post-link.js）。
 // 「共有」は、マイカードと連絡先カードで違う：
 //   マイカードは、追加のリンク（開くと Nostr ID の追加の画面が出る。app/add-link.js）を共有シートに渡す（使えないときはコピー。app/share.js）。
 //   連絡先カードは、共有シートを使わず、Nostr ID（npub）の文字列をコピーするだけ（オーナーの依頼、issue #22）。
@@ -10,10 +10,11 @@ import { avatar, glassCapsule, glassCircle, nav } from '../components.js';
 import { cleanBody, cleanLine, displayName, httpsUrl, nip05Parts, npubOf, shortNpub } from '../format.js';
 import { addLinkFor } from '../add-link.js';
 import { copyText, shareOrCopy } from '../share.js';
+import { noteAction } from '../post-link.js';
 import { openAdd, openMenu, openMyQr, openProfileEdit, openRemove } from '../write-actions.js';
 
-// 共有の結果（コピーしました など）は、ラベルの下に重ねて短く出す（トーストは使わない。ガイド：platform.safari）。
-// 並びを動かさないよう、ラベルの幅は変えない（app.css の .action__notice）
+// 共有の結果（コピーしました など）は、ボタンの下に重ねて短く出す（トーストは使わない。ガイド：platform.safari）。
+// 並びを動かさないよう、ボタンの下に重ねる（app.css の .action__notice）
 const SHARE_LABEL = '共有';
 const SHARE_NOTICE = { copied: 'コピーしました', failed: 'コピーできません' };
 const NOTICE_MS = 2000;
@@ -48,36 +49,39 @@ function myActions(npub) {
   ];
 }
 
-// 連絡先カードのアクション：メッセージ・Zap・ノートは見た目だけ。共有は npub をコピーする
-function contactActions(npub) {
+// ノートのアイコンは Post のアプリアイコン（issue #23）。白黒の決まりの例外（foundation.color）
+const POST_ICON = './icons/post-icon.png';
+
+// 連絡先カードのアクション：メッセージ・Zap は見た目だけ。共有は npub をコピーする。ノートは Post のその人のページを開く
+function contactActions(npub, pubkey) {
   return [
     { label: 'メッセージ', icon: 'msg' },
     { label: 'Zap', icon: 'zap', needsLightning: true },
     { label: SHARE_LABEL, icon: 'share', notice: true, onClick: (noticeEl) => copyContactNpub(npub, noticeEl) },
-    { label: 'ノート', icon: 'notes' },
+    { label: 'ノート', ...noteAction(pubkey), image: POST_ICON },
   ];
 }
 
-// notice のあるアクションには、結果を出す場所を作り、onClick に渡す
-function actionItem({ label, icon: name, disabled, onClick, notice }) {
+// notice のあるアクションには、結果を出す場所を作り、onClick に渡す。
+// href のあるアクションは、ほかのページを開くリンク。image は、アイコンの代わりに出す画像（Post のアイコン）
+// 文字のラベルは出さない（オーナーの答え、2026-12-20。マイカードも連絡先カードも）。名前は aria-label で持つ
+function actionItem({ label, icon: name, disabled, onClick, notice, href, image }) {
   const noticeEl = notice ? el('span', { class: 'action__notice', role: 'status' }) : null;
-  return el(
-    'li',
-    { class: 'action' },
-    el(
-      'button',
-      {
-        class: 'glass glass--action glass--on-media',
-        type: 'button',
-        'aria-label': label,
-        'aria-disabled': disabled === undefined ? undefined : String(disabled),
-        onclick: onClick ? () => onClick(noticeEl) : undefined,
-      },
-      icon(name),
-    ),
-    el('span', { class: 'action__label', text: label }),
-    noticeEl,
-  );
+  const face = image ? el('img', { class: 'action__image', src: image, alt: '', width: 60, height: 60 }) : icon(name);
+  const control = href
+    ? el('a', { class: 'glass glass--action glass--on-media', href, 'aria-label': label }, face)
+    : el(
+        'button',
+        {
+          class: 'glass glass--action glass--on-media',
+          type: 'button',
+          'aria-label': label,
+          'aria-disabled': disabled === undefined ? undefined : String(disabled),
+          onclick: onClick ? () => onClick(noticeEl) : undefined,
+        },
+        face,
+      );
+  return el('li', { class: 'action' }, control, noticeEl);
 }
 
 function textField(label, value) {
@@ -193,10 +197,10 @@ export function cardScreen(state, { profile, isMe, backHref }) {
   const address = nip05Parts(profile.nip05);
   const picture = httpsUrl(profile.picture);
   const lightning = cleanLine(profile.lud16, 254);
-  // Zap は lud16 があるときだけ押せる（ガイド）。ないときは aria-disabled="true"
-  const actions = (isMe ? myActions(npub) : contactActions(npub)).map((action) => ({
+  // Zap は lud16 があるときだけ押せる（ガイド）。ないときは aria-disabled="true"。ノートは公開鍵の形が合わないときだけ押せない（noteAction）
+  const actions = (isMe ? myActions(npub) : contactActions(npub, profile.pubkey)).map((action) => ({
     ...action,
-    disabled: action.needsLightning ? !lightning : undefined,
+    disabled: action.needsLightning ? !lightning : action.disabled,
   }));
   // 連絡先に入っているか（書き込みの操作を、入っているかで切り替える）
   const isContact = !isMe && state.contacts.some((person) => person.pubkey === profile.pubkey);

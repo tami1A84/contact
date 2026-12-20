@@ -126,21 +126,30 @@ test('連絡先カード：アクションは4つ、色はそろえる（Zapだ�
   await expect(page.getByRole('heading', { name: 'Alice Example' })).toBeVisible();
   const styles = [];
   for (const label of ACTION_LABELS) {
-    const style = await page.getByRole('button', { name: label, exact: true }).evaluate((node) => {
+    // ノートは Post へのリンク（アイコンは画像）。ほかは押すボタン（アイコンは線の SVG）
+    const control = page.getByRole(label === 'ノート' ? 'link' : 'button', { name: label, exact: true });
+    const style = await control.evaluate((node) => {
       const computed = getComputedStyle(node);
-      const icon = getComputedStyle(node.querySelector('svg'));
-      return { color: computed.color, background: computed.backgroundColor, stroke: icon.stroke };
+      const svg = node.querySelector('svg');
+      return { color: computed.color, background: computed.backgroundColor, stroke: svg ? getComputedStyle(svg).stroke : undefined };
     });
     styles.push(style);
   }
-  for (const style of styles) expect(style).toEqual(styles[0]);
+  expect(styles).toHaveLength(4);
+  for (const style of styles) {
+    expect(style.color).toBe(styles[0].color);
+    expect(style.background).toBe(styles[0].background);
+    if (style.stroke !== undefined) expect(style.stroke).toBe(styles[0].stroke);
+  }
+  // 連絡先カードのボタンは文字のラベルを出さない（オーナーの答え、2026-12-20）。名前は aria-label で持つ（上の getByRole）
+  expect(await page.locator('.action__label').count()).toBe(0);
   expect(styles[0].color).not.toMatch(/242, 181, 68|183, 121, 31/);
   expect(errors).toEqual([]);
 });
 
-// 共有はリンクをコピーする（share.spec.mjs で確かめる）。ここでは、ほかの3つに機能がないことだけを確かめる
-const VISUAL_ONLY_ACTION_LABELS = ['メッセージ', 'Zap', 'ノート'];
-test('メッセージ・Zap・ノートには機能がない：押しても画面も移動も開かない', async ({ page }) => {
+// 共有はコピーする（share.spec.mjs で確かめる）。ノートは Post へのリンク（下のテスト）。ここでは、メッセージと Zap に機能がないことだけを確かめる
+const VISUAL_ONLY_ACTION_LABELS = ['メッセージ', 'Zap'];
+test('メッセージ・Zap には機能がない：押しても画面も移動も開かない', async ({ page }) => {
   await open(page, `#/p/${npubFromHex(ALICE.pubkey)}`);
   let popups = 0;
   page.on('popup', () => (popups += 1));
@@ -151,6 +160,31 @@ test('メッセージ・Zap・ノートには機能がない：押しても画�
   await expect(page).toHaveURL(before);
   expect(popups).toBe(0);
 });
+
+// ノートは Post（www.npost.xyz）のその人のページを開く（issue #23）。実際の Post には行かず、代わりのページで開く先を確かめる
+test('連絡先カード：ノートは Post のその人のページを開く（公開鍵の16進で）。アイコンは Post のもの', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.route('https://www.npost.xyz/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>Post</title><p>代わりのページ</p>' }),
+  );
+  await open(page, `#/p/${npubFromHex(ALICE.pubkey)}`);
+  const target = `https://www.npost.xyz/#/person/${ALICE.pubkey}`;
+  const note = page.getByRole('link', { name: 'ノート', exact: true });
+  await expect(note).toHaveAttribute('href', target);
+  expect(await note.locator('img.action__image').evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+  await note.click();
+  await expect(page).toHaveURL(target);
+  expect(errors).toEqual([]);
+});
+
+for (const scheme of ['light', 'dark']) {
+  test(`連絡先カードのノート（Post のアイコン）：${scheme}`, async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, `#/p/${npubFromHex(ALICE.pubkey)}`);
+    await expect(page.getByRole('link', { name: 'ノート', exact: true })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`contact-note-post-${scheme}.png`) });
+  });
+}
 
 test('連絡先カード：本文・リスト・ウェブサイトを出し、https 以外はリンクにしない', async ({ page }) => {
   await open(page, `#/p/${npubFromHex(ALICE.pubkey)}`, {
@@ -175,11 +209,13 @@ test('Zapは、lud16がないとき押せない見た目にする（機能は付
   await expect(page.locator('[aria-disabled="true"]')).toHaveCount(0);
 });
 
-test('自分のカード：共有とQRコードだけを出す', async ({ page }) => {
+test('自分のカード：共有とQRコードだけを出す。文字のラベルは出さない', async ({ page }) => {
   await open(page, '#/me');
   await expect(page.getByRole('button', { name: '共有', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'QRコード', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'メッセージ', exact: true })).toHaveCount(0);
+  // マイカードも、連絡先カードと同じくボタンの下に文字を出さない（オーナーの指示、2026-12-20）。名前は aria-label で持つ（上の getByRole）
+  await expect(page.locator('.action__label')).toHaveCount(0);
 });
 
 test('見つからない連絡先は、その旨を伝える', async ({ page }) => {

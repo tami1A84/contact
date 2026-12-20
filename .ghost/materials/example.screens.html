@@ -56,7 +56,7 @@
   .card__nip05 { font: var(--text-label); color: var(--label-secondary-on-media); margin: 0; display: flex; gap: var(--gap-xs); align-items: center; }
   .card__nip05 .icon { width: 14px; height: 14px; color: #3DD68C; }
   .actions { list-style: none; display: flex; gap: var(--gap-lg); padding: 0; margin: var(--gap-xl) 0; }
-  .action { display: flex; flex-direction: column; align-items: center; gap: var(--gap-xs); font: var(--text-label); color: var(--label-on-media); }
+  .action { display: flex; flex-direction: column; align-items: center; }
   .glass--action { width: var(--action-button); height: var(--action-button); }
   .fields { width: 100%; display: flex; flex-direction: column; gap: var(--gap-md); }
   .field { background: var(--surface-on-media); border-radius: var(--radius-surface); padding: var(--gap-md) var(--gap-xl); display: flex; flex-direction: column; gap: 2px; }
@@ -135,10 +135,10 @@
     <h1 class="card__name">Alice</h1>
     <p class="card__nip05"><svg class="icon"><use href="#i-check"/></svg>alice@example.com</p>
     <ul class="actions">
-      <li class="action"><a class="glass glass--action glass--on-media"><svg class="icon"><use href="#i-msg"/></svg></a>メッセージ</li>
-      <li class="action"><a class="glass glass--action glass--on-media"><svg class="icon icon--zap"><use href="#i-zap"/></svg></a>Zap</li>
-      <li class="action"><button class="glass glass--action glass--on-media"><svg class="icon"><use href="#i-share"/></svg></button>共有</li>
-      <li class="action"><a class="glass glass--action glass--on-media"><svg class="icon"><use href="#i-notes"/></svg></a>ノート</li>
+      <li class="action"><a class="glass glass--action glass--on-media" aria-label="メッセージ"><svg class="icon"><use href="#i-msg"/></svg></a></li>
+      <li class="action"><a class="glass glass--action glass--on-media" aria-label="Zap"><svg class="icon icon--zap"><use href="#i-zap"/></svg></a></li>
+      <li class="action"><button class="glass glass--action glass--on-media" aria-label="共有"><svg class="icon"><use href="#i-share"/></svg></button></li>
+      <li class="action"><a class="glass glass--action glass--on-media" aria-label="ノート"><svg class="icon"><use href="#i-notes"/></svg></a></li>
     </ul>
     <section class="fields">
       <div class="field"><span class="field__label">Nostr ID</span><span class="field__value field__value--mono">npub1a1ice…k9q0</span></div>

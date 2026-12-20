@@ -27,7 +27,7 @@ materials:
 - 検索欄は `<input type="search" enterkeyhint="search">` にする。
   `autocapitalize="off"` と `autocorrect="off"` を付ける。
 - アイコンだけのボタンには `aria-label` を必ず付ける（Obligation）。
-- アイコンは線の太さをそろえた1セット（SVG）を使う。絵文字はアイコンにしない。
+- アイコンは線の太さをそろえた1セット（SVG）を使う。絵文字はアイコンにしない。例外：連絡先カードのノートは、Post のアプリアイコンの画像（pattern.contact-card）。
 - 削除とフォロー解除は、確認のアクションシートを経由する。シートの破壊的な
   ボタンは、操作の内容をそのまま書く（「フォローを解除」）。
 
