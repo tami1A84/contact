@@ -2,7 +2,7 @@
 // シートは store の write で開く（組み直すたびに、状態から出す）。
 // 押した処理の中で Face ID の準備を始め（passkey.unlockForWrite）、そのあとで最新を読んで書く（write.js）。
 // 送る前に画面へ反映し（楽観的な更新）、失敗したら元に戻して理由を出す。成功したら、リレーから読み直す。
-import { getState, setState } from './store.js';
+import { getState, knownPeople, setState } from './store.js';
 import { replaceHash } from './history.js';
 import { reasonText, writeChange } from './write.js';
 import { newListId } from './list-write.js';
@@ -17,10 +17,15 @@ import { npubFromHex } from './bech32.js';
 import { cleanLine } from './format.js';
 import { personKeyFrom } from './person-key.js';
 import { startScan, stopScan } from './qr-scan.js';
+import { SATS_PRESETS, MAX_COMMENT_CHARS, choosePaymentPath, sendZap, zapFailureText } from './zap.js';
+import { payInvoiceWithNwc } from './nwc.js';
+import { payWithWebln, weblnAvailable } from './webln.js';
+import { forgetNwcUri, loadNwcUri, saveNwcUri } from './nwc-store.js';
+import { copyText } from './share.js';
 
 const PUBLIC_NOTICE_KEY = 'contacts.public-notice-shown';
 // scan は、カメラで読むときの状態（null、starting、scanning、denied、unavailable、failed）。カメラは qr-scan.js が持つ
-const CLOSED = Object.freeze({ sheet: null, pubkey: null, listId: null, notice: '', shrink: null, scan: null, fromLink: false });
+const CLOSED = Object.freeze({ sheet: null, pubkey: null, listId: null, notice: '', shrink: null, scan: null, fromLink: false, zap: null, nwcNotice: '' });
 const TEXT = Object.freeze({
   badPerson: 'Nostr ID（npub1…）か、公開鍵（64文字の16進数）を入れてください',
   needName: 'リストの名前を入れてください',
@@ -30,6 +35,14 @@ const TEXT = Object.freeze({
   listNotIn: 'この人は、このリストに入っていません',
   sameName: '名前は変わりません',
   notNostrId: 'このQRコードは、Nostr ID ではありませんでした。Nostr ID のQRコードを、枠に入れてください',
+  noLightning: 'この人は、ライトニングアドレスを載せていないので、Zap できません',
+  copied: 'コピーしました。外のウォレットに貼り付けて、払ってください',
+  copyFailed: 'コピーできませんでした。請求書を長押しして、コピーしてください',
+  nwcEmpty: 'ウォレットの接続情報を入れてください',
+  nwcBad: '接続情報の形が違います。ウォレットの「接続」の文字列（nostr+walletconnect:// で始まるもの）を、そのまま入れてください',
+  nwcSaveFailed: 'この端末に保存できませんでした。保存の空きを作ってから、もう一度お試しください',
+  nwcSaved: 'ウォレットをこの端末に接続しました。接続情報は、リレーにもマイカードにも出しません',
+  nwcForgotten: 'この端末からウォレットの接続を外しました',
 });
 
 // 入力欄の文字。公開される情報なので状態には入れず、入力のたびに覚えるだけ（入力のたびに組み直さない）
@@ -39,6 +52,11 @@ let profileStart = {};
 let profileDraft = {};
 // 人数が大きく減るとき、確認のあとに送り直す関数
 let retry = null;
+// Zap のひとこと、ウォレットの接続情報の入力（どちらも、入力のたびに覚えるだけ）
+let zapComment = '';
+let nwcDraft = '';
+// 送りの番号。閉じたり、新しく送ったりしたら進め、古い送りの結果は画面に出さない
+let zapRun = 0;
 
 export const draftText = () => draft;
 export function setDraft(text) {
@@ -118,6 +136,9 @@ export function closeWrite() {
   profileStart = {};
   profileDraft = {};
   retry = null;
+  zapComment = '';
+  nwcDraft = '';
+  zapRun += 1;
   stopScan();
   const current = writeNow();
   if (current.sheet === null && current.shrink === null && current.notice === '' && current.scan === null) return;
@@ -429,6 +450,7 @@ export function openProfileEdit() {
   profileStart = Object.fromEntries(PROFILE_FIELDS.map((key) => [key, me[key] ?? '']));
   profileDraft = { ...profileStart };
   retry = null;
+  nwcDraft = '';
   patchWrite({ ...CLOSED, sheet: 'profile' });
 }
 
@@ -468,6 +490,120 @@ function withProfile(me, change) {
     else delete next[key];
   }
   return next;
+}
+
+// Zap（連絡先カードの ₿ から）。金額とひとことを選んで送る。送るたびに Face ID で確認する（オーナーの決定、2026-12-20）
+export function openZap(pubkey) {
+  if (!getState().me || !pubkey) return;
+  zapComment = '';
+  zapRun += 1;
+  patchWrite({ ...CLOSED, sheet: 'zap', pubkey, zap: { sats: SATS_PRESETS[1], sending: false, invoice: '', paid: false } });
+}
+
+export function setZapSats(sats) {
+  const current = writeNow();
+  if (current.sheet !== 'zap' || current.zap.sending || !SATS_PRESETS.includes(sats)) return;
+  patchWrite({ zap: { ...current.zap, sats }, notice: '' });
+}
+
+// ひとことは、入力のたびに覚えるだけ（組み直さない）。上限の文字数で切る（依頼の内容は、受け取った人の記録に残る）
+export const zapCommentText = () => zapComment;
+export function setZapComment(text) {
+  zapComment = Array.from(String(text ?? '')).slice(0, MAX_COMMENT_CHARS).join('');
+}
+
+// 送る。押した処理の中で Face ID の準備を始める。送るたびに確認するので、前の確認の60秒のキャッシュは先に消す
+export function submitZap() {
+  const { me } = getState();
+  const current = writeNow();
+  if (!me || current.sheet !== 'zap' || current.zap.sending || current.zap.paid || current.zap.invoice) return;
+  const lud16 = cleanLine(knownPeople(getState()).get(current.pubkey)?.lud16, 254);
+  if (!lud16) {
+    patchWrite({ notice: TEXT.noLightning });
+    return;
+  }
+  const run = ++zapRun;
+  const nwcUri = loadNwcUri(me.pubkey);
+  const path = choosePaymentPath({ hasNwc: nwcUri !== null, hasWebln: weblnAvailable() });
+  passkey.clearKeyCache();
+  const unlocked = unlockSafely();
+  patchWrite({ zap: { ...current.zap, sending: true }, notice: '' });
+  payZap({
+    recipient: current.pubkey,
+    lud16,
+    sats: current.zap.sats,
+    comment: zapComment,
+    sender: me.pubkey,
+    path,
+    nwcUri,
+    unlocked,
+  }).then(
+    (result) => {
+      if (run !== zapRun) return;
+      const zap = { ...writeNow().zap, sending: false };
+      patchWrite({ zap: result.paid ? { ...zap, paid: true } : { ...zap, invoice: result.invoice } });
+    },
+    (error) => {
+      if (run !== zapRun) return;
+      patchWrite({ zap: { ...writeNow().zap, sending: false }, notice: zapFailureText(error) });
+    },
+  );
+}
+
+// 送りの本体。受け取る人の読み先（取れなければ yabu.me）をリレーに入れ、依頼に署名し、請求書を払う。
+// 払い方は path（nwc・webln・invoice）。invoice のときは払わず、請求書を返す（外のウォレットで払う）。
+async function payZap({ recipient, lud16, sats, comment, sender, path, nwcUri, unlocked }) {
+  const route = await relaysFor(recipient);
+  const pay =
+    path === 'invoice' ? null : (invoice) => (path === 'nwc' ? payInvoiceWithNwc({ uri: nwcUri, invoice }) : payWithWebln(invoice));
+  return sendZap({
+    recipientLud16: lud16,
+    recipientPubkey: recipient,
+    senderPubkey: sender,
+    sats,
+    comment,
+    relays: route.read,
+    signEvent: (template) => unlocked.then(() => passkey.signWithCurrentKey(template)),
+    pay,
+  });
+}
+
+export async function copyInvoice() {
+  const invoice = writeNow().zap?.invoice;
+  if (!invoice) return;
+  const outcome = await copyText(invoice);
+  patchWrite({ notice: outcome === 'copied' ? TEXT.copied : TEXT.copyFailed });
+}
+
+// ウォレット（NWC）の接続。マイカードの編集の中で、この端末に保存する（リレーにもマイカードにも出さない）
+export const nwcText = () => nwcDraft;
+export function setNwcDraft(text) {
+  nwcDraft = String(text ?? '');
+}
+
+export function saveNwc() {
+  const { me } = getState();
+  if (!me) return;
+  if (nwcDraft.trim() === '') {
+    patchWrite({ nwcNotice: TEXT.nwcEmpty });
+    return;
+  }
+  try {
+    saveNwcUri(me.pubkey, nwcDraft);
+  } catch (error) {
+    patchWrite({ nwcNotice: error?.code === 'save-failed' ? TEXT.nwcSaveFailed : TEXT.nwcBad });
+    return;
+  }
+  nwcDraft = '';
+  patchWrite({ nwcNotice: TEXT.nwcSaved });
+}
+
+export function forgetNwc() {
+  const { me } = getState();
+  if (!me) return;
+  forgetNwcUri(me.pubkey);
+  nwcDraft = '';
+  patchWrite({ nwcNotice: TEXT.nwcForgotten });
 }
 
 // 画面を離れたら、開いているシートを閉じる（左スワイプで戻ったときに、前の画面のシートが残らないように）。

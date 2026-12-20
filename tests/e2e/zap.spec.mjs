@@ -1,0 +1,298 @@
+// Zap（flow.zap、issue #21）：連絡先カードの ₿ から、金額とひとことを選んで送る。送るたびに Face ID で確認する。
+// 払い方は、NWC（マイカードの編集で登録）→ WebLN（ブラウザのウォレット）→ 請求書（コピーして外で払う）。
+// 依頼（kind 9734）は、受け取る人の読み先（取れなければ yabu.me）を入れて署名し、窓口（LNURL-pay）に渡す。
+// NWC の払いの依頼は、ウォレットのリレーにだけ届く。ご自身の書き込み先やインデクサーには出ない。
+import { expect, test } from '@playwright/test';
+import { npubFromHex } from '../../app/bech32.js';
+import { publicKeyOf } from '../../app/local-sign.js';
+import { nwcWallet } from '../support/nwc-wallet.mjs';
+import { startAccount, trackErrors, useAuthenticator } from '../support/passkey-helpers.mjs';
+import { statefulRelay, stubRelays } from '../support/relay-mock.mjs';
+import { keyFromSeed, signed, verifyEvent } from '../support/signing.mjs';
+
+const INDEXER = 'directory.yabu.me';
+const FALLBACK = 'yabu.me';
+const LN_HOST = 'alice.example.test';
+const NWC_HOST = 'nwc.example.test';
+const ALICE = keyFromSeed(0x61);
+const BOB = keyFromSeed(0x62);
+const SERVICE = keyFromSeed(0x63); // 窓口が Zap の記録に署名する鍵（nostrPubkey）
+const WALLET_SECRET = '0'.repeat(62) + '51';
+const WALLET_PUB = publicKeyOf(WALLET_SECRET);
+const CLIENT_SECRET = 'cd'.repeat(32); // NWC の接続情報の秘密（この端末だけに残る）
+const NWC_URI = `nostr+walletconnect://${WALLET_PUB}?relay=${encodeURIComponent(`wss://${NWC_HOST}/`)}&secret=${CLIENT_SECRET}`;
+const INVOICE = 'lnbc100n1pjzapzap0000000000000000000000000000000000000000000000000';
+const PREIMAGE = 'ab'.repeat(32);
+const ALICE_NPUB = npubFromHex(ALICE.pubkey);
+const BOB_NPUB = npubFromHex(BOB.pubkey);
+
+const ALICE_PROFILE = signed(ALICE.sk, {
+  kind: 0,
+  content: JSON.stringify({ display_name: 'Alice Example', name: 'alice', lud16: `alice@${LN_HOST}` }),
+});
+const BOB_PROFILE = signed(BOB.sk, { kind: 0, content: JSON.stringify({ display_name: 'Bob Example', name: 'bob' }) });
+
+// 窓口（LNURL-pay）の代わり。依頼（nostr）と金額を記録し、請求書を返す
+async function routeLightning(page, calls) {
+  await page.route(`https://${LN_HOST}/**`, (route) => {
+    const url = new URL(route.request().url());
+    const headers = { 'access-control-allow-origin': '*' };
+    if (url.pathname === '/.well-known/lnurlp/alice') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers,
+        body: JSON.stringify({
+          tag: 'payRequest',
+          callback: `https://${LN_HOST}/lnurlp/cb`,
+          minSendable: 1000,
+          maxSendable: 100000000000,
+          metadata: JSON.stringify([['text/plain', 'alice']]),
+          commentAllowed: 200,
+          allowsNostr: true,
+          nostrPubkey: SERVICE.pubkey,
+        }),
+      });
+    }
+    if (url.pathname === '/lnurlp/cb') {
+      calls.push(Object.fromEntries(url.searchParams));
+      return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify({ pr: INVOICE }) });
+    }
+    return route.fulfill({ status: 404, headers, body: '{}' });
+  });
+}
+
+// リレーを立ててから、パスキーでアカウントを作る。Face ID の回数は、送るたびに増えるかを見る
+async function start(page, context, { wallet = null } = {}) {
+  const errors = trackErrors(page);
+  const yabu = statefulRelay();
+  const indexer = statefulRelay();
+  for (const relay of [yabu, indexer]) {
+    relay.store.set(`${ALICE.pubkey}:0`, ALICE_PROFILE);
+    relay.store.set(`${BOB.pubkey}:0`, BOB_PROFILE);
+  }
+  const relays = { [INDEXER]: indexer.handler, [FALLBACK]: yabu.handler };
+  if (wallet) relays[NWC_HOST] = wallet.handler;
+  await stubRelays(page, relays);
+  const cdp = await useAuthenticator(context, page);
+  let faceIds = 0;
+  cdp.on('WebAuthn.credentialAsserted', () => {
+    faceIds += 1;
+  });
+  const me = await startAccount(page);
+  return { errors, yabu, indexer, me, faceIds: () => faceIds };
+}
+
+// 連絡先に入れる（書き込みは読み先・書き先に届く。送るのは、ご自身の書き先と yabu.me）
+async function addContact(page, pubkey) {
+  await page.goto('/#/contacts');
+  const add = page.locator('footer.dock, section.empty').getByRole('button', { name: '連絡先に追加' }).first();
+  await add.click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox', { name: 'Nostr ID または公開鍵' }).fill(pubkey);
+  await dialog.getByRole('button', { name: '追加', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+}
+
+test('Zap：NWC で払う。依頼は署名して相手の読み先へ、払いはウォレットへ。送るたびに Face ID を求め、接続情報はこの端末の外へ出さない', async ({
+  page,
+  context,
+}, testInfo) => {
+  const wallet = nwcWallet({ walletSecret: WALLET_SECRET, preimage: PREIMAGE });
+  const lightning = [];
+  await routeLightning(page, lightning);
+  const { errors, yabu, indexer, me, faceIds } = await start(page, context, { wallet });
+
+  // マイカード（kind:0）を置き、編集を開けるようにする（マイカードの画面で読み直す。write.spec と同じ手順）
+  await page.goto('/#/me');
+  const card = await page.evaluate(
+    async (template) => (await import('/app/passkey.js')).signWithCurrentKey(template),
+    { kind: 0, created_at: Math.floor(Date.now() / 1000) - 60, tags: [], content: JSON.stringify({ name: '太郎' }) },
+  );
+  yabu.store.set(`${me.pubkey}:0`, card);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '太郎' })).toBeVisible();
+
+  // マイカードの編集で、ウォレットを登録する
+  await page.getByRole('button', { name: '編集', exact: true }).click();
+  let sheet = page.getByRole('dialog');
+  await sheet.getByLabel('ウォレットの接続情報').fill(NWC_URI);
+  await sheet.getByRole('button', { name: '接続する', exact: true }).click();
+  await expect(sheet.getByText(`つながっています（リレー：${NWC_HOST}）。`)).toBeVisible();
+  await expect(sheet.getByLabel('ウォレットの接続情報')).toHaveValue('');
+  // 保存のボタンより上に出ている。ウォレットの欄を画面に入れてから撮る（シートの中で、下にスクロールしている）
+  await sheet.getByText(`つながっています（リレー：${NWC_HOST}）。`).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('02-my-card-nwc-connected.png') });
+  expect(await page.evaluate((key) => localStorage.getItem(key), `contacts.nwc.${me.pubkey}`)).toBe(NWC_URI);
+  // 接続情報は、画面にも、リレーに送ったものにも入らない
+  expect(await page.content()).not.toContain(CLIENT_SECRET);
+  for (const relay of [yabu, indexer]) {
+    for (const event of relay.published) expect(JSON.stringify(event)).not.toContain(CLIENT_SECRET);
+  }
+  await sheet.getByRole('button', { name: 'やめる', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // 相手（Alice）を連絡先に入れて、カードの Zap を押す
+  await addContact(page, ALICE.pubkey);
+  await page.goto(`/#/p/${ALICE_NPUB}`);
+  await expect(page.getByRole('heading', { name: 'Alice Example' })).toBeVisible();
+  const zap = page.getByRole('button', { name: 'Zap', exact: true });
+  await expect(zap).toHaveAttribute('aria-disabled', 'false');
+  await zap.click();
+  sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('heading', { name: 'Alice Example に Zap' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: '100 sats', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await sheet.getByRole('button', { name: '500 sats', exact: true }).click();
+  await sheet.getByRole('button', { name: '100 sats', exact: true }).click();
+  await sheet.getByRole('textbox', { name: 'ひとこと（任意）' }).fill('ありがとう');
+  await sheet.screenshot({ path: testInfo.outputPath('03-zap-sheet.png') });
+
+  const before = faceIds();
+  await sheet.getByRole('button', { name: '送る', exact: true }).click();
+  await expect(sheet.getByRole('heading', { name: 'Alice Example に送りました' })).toBeVisible();
+  await expect(sheet).toContainText('100 sats を送りました。');
+  expect(faceIds() - before).toBe(1);
+  await sheet.screenshot({ path: testInfo.outputPath('04-zap-sent.png') });
+
+  // 依頼（kind 9734）は、署名が正しく、相手・金額・読み先・ひとことが入っている
+  expect(lightning).toHaveLength(1);
+  expect(lightning[0].amount).toBe('100000');
+  const request = JSON.parse(lightning[0].nostr);
+  expect(verifyEvent(request)).toBe(true);
+  expect(request).toMatchObject({ kind: 9734, pubkey: me.pubkey, content: 'ありがとう' });
+  expect(request.tags).toEqual(
+    expect.arrayContaining([
+      ['p', ALICE.pubkey],
+      ['amount', '100000'],
+      ['relays', `wss://${FALLBACK}/`],
+    ]),
+  );
+
+  // 払いは、ウォレットのリレーに届いた1件だけ。請求書は、ウォレットが開けたもの（NIP-04 で暗号化されている）
+  expect(wallet.requests).toHaveLength(1);
+  expect(wallet.requests[0].kind).toBe(23194);
+  expect(wallet.requests[0].tags).toContainEqual(['p', WALLET_PUB]);
+  expect(wallet.requests[0].content).toContain('?iv=');
+  expect(wallet.paid).toEqual([INVOICE]);
+  for (const relay of [yabu, indexer]) {
+    expect(relay.published.filter((event) => event.kind === 23194)).toEqual([]);
+  }
+
+  // ログアウトすると、この端末の接続情報も消える
+  await page.goto('/#/me/keys');
+  await page.getByRole('button', { name: 'この端末からログアウト' }).click();
+  await expect(page.getByRole('button', { name: 'パスキーでログイン' })).toBeVisible();
+  expect(await page.evaluate((key) => localStorage.getItem(key), `contacts.nwc.${me.pubkey}`)).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('Zap：ウォレットがないときは、請求書を見せてコピーできる。払ったかどうかは、この画面では分からないと伝える', async ({
+  page,
+  context,
+}, testInfo) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const lightning = [];
+  await routeLightning(page, lightning);
+  const { errors, faceIds } = await start(page, context);
+  await addContact(page, ALICE.pubkey);
+  await page.goto(`/#/p/${ALICE_NPUB}`);
+  await page.getByRole('button', { name: 'Zap', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+
+  const before = faceIds();
+  await sheet.getByRole('button', { name: '送る', exact: true }).click();
+  await expect(sheet.getByRole('heading', { name: 'Alice Example への請求書' })).toBeVisible();
+  await expect(sheet.getByRole('textbox', { name: '請求書' })).toHaveValue(INVOICE);
+  await expect(sheet).toContainText('払っても、この画面は変わりません');
+  expect(faceIds() - before).toBe(1);
+  await sheet.screenshot({ path: testInfo.outputPath('05-invoice.png') });
+
+  await sheet.getByRole('button', { name: 'コピー', exact: true }).click();
+  await expect(sheet.getByRole('status')).toContainText('コピーしました');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(INVOICE);
+  expect(lightning).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
+test('Zap：ライトニングアドレスのない人の Zap は押せず、送る画面も開かない', async ({ page, context }) => {
+  const { errors } = await start(page, context);
+  await addContact(page, BOB.pubkey);
+  await page.goto(`/#/p/${BOB_NPUB}`);
+  await expect(page.getByRole('heading', { name: 'Bob Example' })).toBeVisible();
+  const zap = page.getByRole('button', { name: 'Zap', exact: true });
+  await expect(zap).toHaveAttribute('aria-disabled', 'true');
+  await zap.click({ force: true });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('Zap：ブラウザのウォレット（WebLN）で払う。続けて送っても、送るたびに Face ID を求める', async ({ page, context }) => {
+  await page.addInitScript(() => {
+    window.__weblnPaid = [];
+    window.webln = {
+      enable: async () => {},
+      sendPayment: async (pr) => {
+        window.__weblnPaid.push(pr);
+        return { preimage: 'cd'.repeat(32) };
+      },
+    };
+  });
+  const lightning = [];
+  await routeLightning(page, lightning);
+  const { errors, faceIds } = await start(page, context);
+  await addContact(page, ALICE.pubkey);
+  await page.goto(`/#/p/${ALICE_NPUB}`);
+
+  for (const round of [1, 2]) {
+    await page.getByRole('button', { name: 'Zap', exact: true }).click();
+    const sheet = page.getByRole('dialog');
+    const before = faceIds();
+    await sheet.getByRole('button', { name: '送る', exact: true }).click();
+    await expect(sheet.getByRole('heading', { name: 'Alice Example に送りました' })).toBeVisible();
+    expect(faceIds() - before, `送る ${round} 回目`).toBe(1);
+    await sheet.getByRole('button', { name: '閉じる', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+  expect(await page.evaluate(() => window.__weblnPaid)).toEqual([INVOICE, INVOICE]);
+  expect(lightning).toHaveLength(2);
+  expect(errors).toEqual([]);
+});
+
+test('Zap：ウォレットが断ったときは、理由と次にすることを伝え、もう一度送れる', async ({ page, context }, testInfo) => {
+  const wallet = nwcWallet({ walletSecret: WALLET_SECRET, preimage: PREIMAGE, error: 'INSUFFICIENT_BALANCE' });
+  const lightning = [];
+  await routeLightning(page, lightning);
+  const { errors, me } = await start(page, context, { wallet });
+  // 接続は、マイカードの編集で登録するのと同じ保存先に置く（登録の画面の確認は、上のテストで済んでいる）
+  await page.evaluate(([key, uri]) => localStorage.setItem(key, uri), [`contacts.nwc.${me.pubkey}`, NWC_URI]);
+  await addContact(page, ALICE.pubkey);
+  await page.goto(`/#/p/${ALICE_NPUB}`);
+  await page.getByRole('button', { name: 'Zap', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: '送る', exact: true }).click();
+  await expect(sheet.getByRole('status')).toContainText('ウォレットが支払いを断りました');
+  await expect(sheet.getByRole('button', { name: '送る', exact: true })).toBeEnabled();
+  await sheet.screenshot({ path: testInfo.outputPath('06-wallet-refused.png') });
+  expect(wallet.paid).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
+test('Zap：送っている間は、Escape でシートを閉じられない。払いの結果は、このシートで見届けられる', async ({ page, context }) => {
+  const wallet = nwcWallet({ walletSecret: WALLET_SECRET, preimage: PREIMAGE, delayMs: 1500 });
+  const lightning = [];
+  await routeLightning(page, lightning);
+  const { errors, me } = await start(page, context, { wallet });
+  await page.evaluate(([key, uri]) => localStorage.setItem(key, uri), [`contacts.nwc.${me.pubkey}`, NWC_URI]);
+  await addContact(page, ALICE.pubkey);
+  await page.goto(`/#/p/${ALICE_NPUB}`);
+  await page.getByRole('button', { name: 'Zap', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: '送る', exact: true }).click();
+  await expect(sheet.getByRole('button', { name: '送信中…', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(sheet.getByRole('button', { name: '送信中…', exact: true })).toBeVisible();
+  await expect(sheet.getByRole('heading', { name: 'Alice Example に送りました' })).toBeVisible({ timeout: 15000 });
+  expect(wallet.paid).toHaveLength(1);
+  expect(errors).toEqual([]);
+});

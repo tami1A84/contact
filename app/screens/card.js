@@ -1,5 +1,5 @@
 // 連絡先カード（1人の詳細）とマイカード（pattern.contact-card）
-// 上に並ぶアクションボタンのうち、メッセージ・Zap は見た目だけ（機能は付けない）。ノートは Post のその人のページを開く（issue #23。app/post-link.js）。
+// 上に並ぶアクションボタンのうち、メッセージは見た目だけ（機能は付けない）。Zap は、ライトニングアドレスのある人にアプリの中で送る（issue #21。送る画面は write-sheets.js の zapSheet）。ノートは Post のその人のページを開く（issue #23。app/post-link.js）。
 // 「共有」は、マイカードと連絡先カードで違う：
 //   マイカードは、追加のリンク（開くと Nostr ID の追加の画面が出る。app/add-link.js）を共有シートに渡す（使えないときはコピー。app/share.js）。
 //   連絡先カードは、共有シートを使わず、Nostr ID（npub）の文字列をコピーするだけ（オーナーの依頼、issue #22）。
@@ -11,7 +11,7 @@ import { cleanBody, cleanLine, displayName, httpsUrl, nip05Parts, npubOf, shortN
 import { addLinkFor } from '../add-link.js';
 import { copyText, shareOrCopy } from '../share.js';
 import { noteAction } from '../post-link.js';
-import { openAdd, openMenu, openMyQr, openProfileEdit, openRemove } from '../write-actions.js';
+import { openAdd, openMenu, openMyQr, openProfileEdit, openRemove, openZap } from '../write-actions.js';
 
 // 共有の結果（コピーしました など）は、ボタンの下に重ねて短く出す（トーストは使わない。ガイド：platform.safari）。
 // 並びを動かさないよう、ボタンの下に重ねる（app.css の .action__notice）
@@ -52,11 +52,11 @@ function myActions(npub) {
 // ノートのアイコンは Post のアプリアイコン（issue #23）。白黒の決まりの例外（foundation.color）
 const POST_ICON = './icons/post-icon.png';
 
-// 連絡先カードのアクション：メッセージ・Zap は見た目だけ。共有は npub をコピーする。ノートは Post のその人のページを開く
+// 連絡先カードのアクション：メッセージは見た目だけ。Zap は送る画面を開く。共有は npub をコピーする。ノートは Post のその人のページを開く
 function contactActions(npub, pubkey) {
   return [
     { label: 'メッセージ', icon: 'msg' },
-    { label: 'Zap', icon: 'bitcoin', needsLightning: true },
+    { label: 'Zap', icon: 'bitcoin', needsLightning: true, onClick: () => openZap(pubkey) },
     { label: SHARE_LABEL, icon: 'share', notice: true, onClick: (noticeEl) => copyContactNpub(npub, noticeEl) },
     { label: 'ノート', ...noteAction(pubkey), image: POST_ICON },
   ];
@@ -77,7 +77,8 @@ function actionItem({ label, icon: name, disabled, onClick, notice, href, image 
           type: 'button',
           'aria-label': label,
           'aria-disabled': disabled === undefined ? undefined : String(disabled),
-          onclick: onClick ? () => onClick(noticeEl) : undefined,
+          // 押せないとき（ライトニングアドレスがない Zap など）は、何もしない
+          onclick: onClick && disabled !== true ? () => onClick(noticeEl) : undefined,
         },
         face,
       );
