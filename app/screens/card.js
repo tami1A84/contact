@@ -1,32 +1,27 @@
 // 連絡先カード（1人の詳細）とマイカード（pattern.contact-card）
-// 上に並ぶアクションボタンは見た目だけ。メッセージ・Zap・共有・ノートには機能を付けない。
-// ただし、マイカードの「共有」は追加のリンク（開くと Nostr ID の追加の画面が出る）を共有シートに渡す（使えないときはコピー。app/share.js、app/add-link.js）。
+// 上に並ぶアクションボタンのうち、メッセージ・Zap・ノートは見た目だけ（機能は付けない）。
+// 「共有」は追加のリンク（開くと Nostr ID の追加の画面が出る。app/add-link.js）を渡す。
+//   マイカードは、共有シートに渡す（使えないときはコピー。app/share.js）。
+//   連絡先カードは、共有シートを使わず、リンクをコピーするだけ（オーナーの依頼、issue #22）。
 // マイカードの「QRコード」は、Nostr ID のQRコードを開く（読むだけ）。
 // Zapボタンも、ほかのボタンと同じ色にする（黄色のトークン --zap は使わない）。
 import { el, icon } from '../dom.js';
 import { avatar, glassCapsule, glassCircle, nav } from '../components.js';
 import { cleanBody, cleanLine, displayName, httpsUrl, nip05Parts, npubOf, shortNpub } from '../format.js';
 import { addLinkFor } from '../add-link.js';
-import { shareOrCopy } from '../share.js';
+import { copyLink, shareOrCopy } from '../share.js';
 import { openAdd, openMenu, openMyQr, openProfileEdit, openRemove } from '../write-actions.js';
 
-const CONTACT_ACTIONS = [
-  { label: 'メッセージ', icon: 'msg' },
-  { label: 'Zap', icon: 'zap', needsLightning: true },
-  { label: '共有', icon: 'share' },
-  { label: 'ノート', icon: 'notes' },
-];
-
-// マイカードの「共有」の結果（コピーしました など）は、ラベルの下に重ねて短く出す（トーストは使わない。ガイド：platform.safari）。
+// 共有の結果（コピーしました など）は、ラベルの下に重ねて短く出す（トーストは使わない。ガイド：platform.safari）。
 // 並びを動かさないよう、ラベルの幅は変えない（app.css の .action__notice）
 const SHARE_LABEL = '共有';
 const SHARE_NOTICE = { copied: 'コピーしました', failed: 'コピーできません' };
 const NOTICE_MS = 2000;
 let noticeTimer = 0;
 
-// 共有シートを開いたとき（shared）と、共有をやめたとき（cancelled）は、何も出さない。リンクは Nostr ID から作る（書き込みはしない）
-async function shareMyLink(npub, noticeEl) {
-  const notice = SHARE_NOTICE[await shareOrCopy(addLinkFor(npub))];
+// 結果を出す。共有シートを開いたとき（shared）と、共有をやめたとき（cancelled）は、何も出さない
+function showShareNotice(noticeEl, result) {
+  const notice = SHARE_NOTICE[result];
   if (!notice) return;
   window.clearTimeout(noticeTimer);
   noticeEl.textContent = notice;
@@ -35,11 +30,31 @@ async function shareMyLink(npub, noticeEl) {
   }, NOTICE_MS);
 }
 
+// マイカードの共有。リンクは Nostr ID から作る（書き込みはしない）
+async function shareMyLink(npub, noticeEl) {
+  showShareNotice(noticeEl, await shareOrCopy(addLinkFor(npub)));
+}
+
+// 連絡先カードの共有。共有シートは使わず、マイカードと同じリンクをコピーするだけ（issue #22）
+async function copyContactLink(npub, noticeEl) {
+  showShareNotice(noticeEl, await copyLink(addLinkFor(npub)));
+}
+
 // マイカードのアクション：共有（追加のリンクを渡す）と QRコード
 function myActions(npub) {
   return [
     { label: SHARE_LABEL, icon: 'share', notice: true, onClick: (noticeEl) => shareMyLink(npub, noticeEl) },
     { label: 'QRコード', icon: 'qr', onClick: () => openMyQr() },
+  ];
+}
+
+// 連絡先カードのアクション：メッセージ・Zap・ノートは見た目だけ。共有はリンクをコピーする
+function contactActions(npub) {
+  return [
+    { label: 'メッセージ', icon: 'msg' },
+    { label: 'Zap', icon: 'zap', needsLightning: true },
+    { label: SHARE_LABEL, icon: 'share', notice: true, onClick: (noticeEl) => copyContactLink(npub, noticeEl) },
+    { label: 'ノート', icon: 'notes' },
   ];
 }
 
@@ -179,7 +194,7 @@ export function cardScreen(state, { profile, isMe, backHref }) {
   const picture = httpsUrl(profile.picture);
   const lightning = cleanLine(profile.lud16, 254);
   // Zap は lud16 があるときだけ押せる（ガイド）。ないときは aria-disabled="true"
-  const actions = (isMe ? myActions(npub) : CONTACT_ACTIONS).map((action) => ({
+  const actions = (isMe ? myActions(npub) : contactActions(npub)).map((action) => ({
     ...action,
     disabled: action.needsLightning ? !lightning : undefined,
   }));

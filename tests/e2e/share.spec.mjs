@@ -1,25 +1,34 @@
 // マイカードの「共有」（issue #18）：iPhone の共有シート（navigator.share）に、追加のリンク（開くと Nostr ID の追加の画面が出る）を渡す。
 // 共有シートが使えないとき、または共有ができなかったときは、リンクをコピーして、共有ボタンの下に「コピーしました」を短く出す。
+// 連絡先カード（issue #22）の「共有」は、共有シートを使わず、同じリンクをコピーするだけ。
 // 共有をやめたときは、何も出さず、コピーもしない。リレーはつながない（モックだけ）。
 // 共有シートは Chromium には無いので、navigator.share を差し替えて、呼ばれた引数を記録する。
 import { expect, test } from '@playwright/test';
 import { npubFromHex } from '../../app/bech32.js';
 import { startAccount, trackErrors, useAuthenticator } from '../support/passkey-helpers.mjs';
 import { statefulRelay, stubRelays } from '../support/relay-mock.mjs';
+import { keyFromSeed, signed } from '../support/signing.mjs';
 
 const INDEXER = 'directory.yabu.me';
 const FALLBACK = 'yabu.me';
 // 本番のドメインの、追加のリンク（app/add-link.js と同じ形）
 const LINK = (npub) => `https://www.ncontacts.xyz/#/add/${npub}`;
+// 連絡先カードの相手（add-link.spec.mjs と同じ鍵の作り方）
+const ALICE_KEY = keyFromSeed(0x61);
+const ALICE_NPUB = npubFromHex(ALICE_KEY.pubkey);
 
 async function start(page, context) {
   const yabu = statefulRelay();
   const indexer = statefulRelay();
+  // 相手の名前（kind:0）は、読みのリレーから届く。連絡先カードに名前を出すため、先に置いておく
+  const profile = signed(ALICE_KEY.sk, { kind: 0, content: JSON.stringify({ display_name: 'Alice Example', name: 'alice' }) });
+  indexer.store.set(`${ALICE_KEY.pubkey}:0`, profile);
+  yabu.store.set(`${ALICE_KEY.pubkey}:0`, profile);
   const errors = trackErrors(page);
   await stubRelays(page, { [INDEXER]: indexer.handler, [FALLBACK]: yabu.handler });
   await useAuthenticator(context, page);
   const me = await startAccount(page);
-  return { errors, me };
+  return { errors, me, yabu };
 }
 
 // 共有の仕組み（navigator.share）と、コピーの振る舞いを決める。
@@ -129,5 +138,64 @@ test('コピーもできないときは、「コピーできません」を出�
   await page.goto('/#/me');
   await page.getByRole('button', { name: '共有', exact: true }).click();
   await expect(page.getByText('コピーできません', { exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+// 連絡先に入っている人のカード（issue #22）：追加の画面から相手を入れてから、カードを開く。書くのは「追加」を押したときだけ
+async function addAlice(page) {
+  await page.goto(`/#/add/${ALICE_NPUB}`);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('textbox', { name: 'Nostr ID または公開鍵' })).toHaveValue(ALICE_NPUB);
+  await dialog.getByRole('button', { name: '追加', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.goto(`/#/p/${ALICE_NPUB}`);
+  await expect(page.getByRole('heading', { name: 'Alice Example' })).toBeVisible();
+  // 連絡先に入っている人のカードには「連絡先から削除」が出る（登録されていることの確認）
+  await expect(page.getByRole('button', { name: '連絡先から削除', exact: true })).toBeVisible();
+}
+
+test('連絡先カードの「共有」：共有シートは開かず、追加のリンクをコピーし、「コピーしました」を共有の下に短く出す（ライトとダーク）', async ({
+  page,
+  context,
+}, testInfo) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await fakeBrowser(page, { share: 'ok', clipboard: 'real' });
+  const { errors } = await start(page, context);
+  await addAlice(page);
+  const share = page.getByRole('button', { name: '共有', exact: true });
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await share.click();
+    await expect(page.getByText('コピーしました', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(LINK(ALICE_NPUB));
+    expect(await page.evaluate(() => window.__shares.length)).toBe(0);
+    await page.screenshot({ path: testInfo.outputPath(`contact-share-copied-${scheme}.png`) });
+    // 2 秒たつと、結果は消える
+    await expect(page.getByText('コピーしました', { exact: true })).toHaveCount(0, { timeout: 5_000 });
+  }
+  expect(errors).toEqual([]);
+});
+
+test('連絡先カードからコピーしたリンクは、開くと相手の追加の画面が出る', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await fakeBrowser(page, { share: 'ok', clipboard: 'real' });
+  const { errors } = await start(page, context);
+  await addAlice(page);
+  await page.getByRole('button', { name: '共有', exact: true }).click();
+  await expect(page.getByText('コピーしました', { exact: true })).toBeVisible();
+  // 受け取った人がリンクを開いたときの見立て：コピーしたリンクを開くと、相手の Nostr ID を入れた追加の画面が出る
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  await page.goto(`/${new URL(link).hash}`);
+  await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Nostr ID または公開鍵' })).toHaveValue(ALICE_NPUB);
+  expect(errors).toEqual([]);
+});
+
+test('連絡先カードの「共有」：コピーもできないときは、「コピーできません」を出す。共有シートは開かない', async ({ page, context }) => {
+  await fakeBrowser(page, { share: 'ok', clipboard: 'denied' });
+  const { errors } = await start(page, context);
+  await addAlice(page);
+  await page.getByRole('button', { name: '共有', exact: true }).click();
+  await expect(page.getByText('コピーできません', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => window.__shares.length)).toBe(0);
   expect(errors).toEqual([]);
 });

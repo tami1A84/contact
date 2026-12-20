@@ -1,8 +1,9 @@
-// マイカードの「共有」（app/share.js）：共有シートに渡す、使えないときはコピー、やめたときは何もしない。
+// 共有（app/share.js）：マイカードは共有シートに渡す、使えないときはコピー、やめたときは何もしない。
+// 連絡先カードは、共有シートを使わず、リンクをコピーするだけ（copyLink。issue #22）。
 // 渡すのは、追加のリンク（https://…/#/add/<Nostr ID>）。共有もコピーも、ここではモックだけを使う（ブラウザの共有シートや、本物のクリップボードには触らない）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shareOrCopy } from '../../app/share.js';
+import { copyLink, shareOrCopy } from '../../app/share.js';
 
 const LINK = 'https://www.ncontacts.xyz/#/add/npub1mockmockmockmockmockmockmockmockmockmockmockmockmockmockmockabc';
 
@@ -82,4 +83,35 @@ test('共有が失敗して、コピーもできないときも「failed」を�
     },
   });
   assert.equal(result, 'failed');
+});
+
+test('連絡先カードの「共有」は、リンクをコピーするだけ。「copied」を返す', async () => {
+  const copied = [];
+  const result = await copyLink(LINK, {
+    copy: async (text) => {
+      copied.push(text);
+    },
+  });
+  assert.equal(result, 'copied');
+  assert.deepEqual(copied, [LINK]);
+});
+
+test('コピーできないときは「failed」を返し、例外を外に出さない', async () => {
+  const result = await copyLink(LINK, {
+    copy: async () => {
+      throw new DOMException('denied', 'NotAllowedError');
+    },
+  });
+  assert.equal(result, 'failed');
+});
+
+test('コピーは、呼ばれた時点で同期に始まる（Safari はタップの中でだけクリップボードに書ける）', () => {
+  let started = false;
+  copyLink(LINK, {
+    copy: () => {
+      started = true;
+      return Promise.resolve();
+    },
+  });
+  assert.equal(started, true);
 });
