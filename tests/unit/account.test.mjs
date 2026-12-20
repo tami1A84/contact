@@ -111,7 +111,17 @@ test('自分の情報は、読み先と書き先の両方から読む（書い�
   const { query, calls } = fakeRelay([signed(OWNER.sk, { kind: 3, tags: [['p', FRIEND.pubkey]] })]);
   const result = await loadAccount(OWNER.pubkey, { relays: split, query });
   assert.deepEqual(result.contacts, [{ pubkey: FRIEND.pubkey }]);
-  assert.deepEqual(calls[0].relays, ['wss://r.example.test/', 'wss://w.example.test/']);
+  assert.deepEqual(calls[0].relays, ['wss://r.example.test/', 'wss://w.example.test/', 'wss://yabu.me/']);
+});
+
+test('書き先の yabu.me に届いた連絡先は、ご自身のリレーが受け付けなくても読む（一覧に残る。issue #24）', async () => {
+  const split = async () => ({ source: 'indexer', read: ['wss://r.example.test/'], write: ['wss://w.example.test/'] });
+  // 新しい連絡先は yabu.me にだけある（ご自身の書き込み用リレーは受け付けなかった）。ほかのリレーには古い一覧しかない
+  const fresh = signed(OWNER.sk, { kind: 3, created_at: 2000, tags: [['p', FRIEND.pubkey]] });
+  const stale = signed(OWNER.sk, { kind: 3, created_at: 1000, tags: [] });
+  const query = async (relays) => ({ events: relays.includes('wss://yabu.me/') ? [fresh] : [stale], reached: 1 });
+  const result = await loadAccount(OWNER.pubkey, { relays: split, query });
+  assert.deepEqual(result.contacts, [{ pubkey: FRIEND.pubkey }]);
 });
 
 test('保存していた連絡先と読んだものを合わせ、新しい方を残す（読めなかった古い分で戻さない）', async () => {

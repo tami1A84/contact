@@ -8,6 +8,7 @@ import { savedEvents, statefulRelay, stubRelays } from '../support/relay-mock.mj
 import { keyFromSeed } from '../support/signing.mjs';
 
 const ALICE = keyFromSeed(0x61).pubkey;
+const BOB = keyFromSeed(0x62).pubkey;
 const INDEXER = 'directory.yabu.me';
 const FALLBACK = 'yabu.me';
 const OWN = 'own.example.test'; // ご自身の書き込み用リレー（ご自身の kind:10002 の write に入れる）
@@ -260,6 +261,45 @@ test('ご自身の書き込み用リレー（kind:10002 の write）と yabu.me 
       2,
     ),
   );
+  expect(errors).toEqual([]);
+});
+
+test('ご自身の書き込み用リレーが新しい連絡先を受け付けなくても、yabu.me に届いたものは読み直しても一覧に残る（issue #24）', async ({
+  page,
+  context,
+}, testInfo) => {
+  const yabu = statefulRelay();
+  const own = statefulRelay();
+  const { errors, me, indexer } = await start(page, context, { yabu, own });
+  // ご自身のリレー一覧：読みも書きも OWN だけ（yabu.me は入れない）。書き先には yabu.me も加わる
+  const relayList = await page.evaluate(
+    async (template) => (await import('/app/passkey.js')).signWithCurrentKey(template),
+    {
+      kind: 10002,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [
+        ['r', `wss://${OWN}/`, 'read'],
+        ['r', `wss://${OWN}/`, 'write'],
+      ],
+      content: '',
+    },
+  );
+  indexer.store.set(`${me.pubkey}:10002`, relayList);
+
+  await addByKey(page, ALICE);
+  // 次の連絡先は、ご自身のリレーが受け付けない。yabu.me だけが受け付ける
+  own.accept = false;
+  await addByKey(page, BOB);
+  await expect.poll(() => savedEvents(yabu, { kind: 3, pubkey: me.pubkey })[0]?.tags.length ?? 0).toBe(2);
+  expect(savedEvents(own, { kind: 3, pubkey: me.pubkey })[0]?.tags).toEqual([['p', ALICE]]);
+
+  // 読み直して、起動時の読みが終わってから数える（保存していたものでは判断しない）
+  await page.reload();
+  await expect
+    .poll(() => page.evaluate(async () => (await import('/app/store.js')).getState().sync.status))
+    .toBe('done');
+  await expect(page.locator('a[href^="#/p/"]')).toHaveCount(2);
+  await page.screenshot({ path: testInfo.outputPath('write-yabu-only-kept.png'), fullPage: true });
   expect(errors).toEqual([]);
 });
 
