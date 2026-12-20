@@ -1,0 +1,127 @@
+// マイカードの「共有」（issue #18）：iPhone の共有シート（navigator.share）に Nostr ID を渡す。
+// 共有シートが使えないとき、または共有ができなかったときは、Nostr ID をコピーして、共有ボタンの下に「コピーしました」を短く出す。
+// 共有をやめたときは、何も出さず、コピーもしない。リレーはつながない（モックだけ）。
+// 共有シートは Chromium には無いので、navigator.share を差し替えて、呼ばれた引数を記録する。
+import { expect, test } from '@playwright/test';
+import { npubFromHex } from '../../app/bech32.js';
+import { startAccount, trackErrors, useAuthenticator } from '../support/passkey-helpers.mjs';
+import { statefulRelay, stubRelays } from '../support/relay-mock.mjs';
+
+const INDEXER = 'directory.yabu.me';
+const FALLBACK = 'yabu.me';
+
+async function start(page, context) {
+  const yabu = statefulRelay();
+  const indexer = statefulRelay();
+  const errors = trackErrors(page);
+  await stubRelays(page, { [INDEXER]: indexer.handler, [FALLBACK]: yabu.handler });
+  await useAuthenticator(context, page);
+  const me = await startAccount(page);
+  return { errors, me };
+}
+
+// 共有の仕組み（navigator.share）と、コピーの振る舞いを決める。
+// share: 'none' は共有の仕組みがない環境、'ok' は共有シートを開いたことにする、'abort' は共有をやめた、'denied' は許可されなかった
+// clipboard: 'real' は本物のクリップボード、'ok' は呼ばれた回数と内容を記録する、'denied' は失敗させる
+async function fakeBrowser(page, { share, clipboard }) {
+  await page.addInitScript(
+    ({ share, clipboard }) => {
+      window.__shares = [];
+      window.__copies = 0;
+      window.__copied = null;
+      Object.defineProperty(navigator, 'share', {
+        configurable: true,
+        value:
+          share === 'none'
+            ? undefined
+            : async (data) => {
+                window.__shares.push(data);
+                if (share === 'abort') throw new DOMException('Share canceled', 'AbortError');
+                if (share === 'denied') throw new DOMException('not allowed', 'NotAllowedError');
+              },
+      });
+      if (clipboard !== 'real') {
+        navigator.clipboard.writeText = async (text) => {
+          if (clipboard === 'denied') throw new DOMException('denied', 'NotAllowedError');
+          window.__copies += 1;
+          window.__copied = text;
+        };
+      }
+    },
+    { share, clipboard },
+  );
+}
+
+test('共有シートが使えないときは、Nostr ID をコピーし、「コピーしました」を共有の下に短く出す（ライトとダーク）', async ({
+  page,
+  context,
+}, testInfo) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await fakeBrowser(page, { share: 'none', clipboard: 'real' });
+  const { errors, me } = await start(page, context);
+  const npub = npubFromHex(me.pubkey);
+  await page.goto('/#/me');
+  const qr = page.getByRole('button', { name: 'QRコード', exact: true });
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const qrBefore = await qr.boundingBox();
+    await page.getByRole('button', { name: '共有', exact: true }).click();
+    await expect(page.getByText('コピーしました', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(npub);
+    // 結果を出しても、並びは動かない（QRコードの位置は変わらない）
+    expect((await qr.boundingBox()).x).toBeCloseTo(qrBefore.x, 1);
+    await page.screenshot({ path: testInfo.outputPath(`my-share-copied-${scheme}.png`) });
+    // 2 秒たつと、結果は消える
+    await expect(page.getByText('コピーしました', { exact: true })).toHaveCount(0, { timeout: 5_000 });
+  }
+  expect(errors).toEqual([]);
+});
+
+test('共有シートが使えるときは、Nostr ID（npub）を共有シートに渡す。コピーはしない', async ({ page, context }, testInfo) => {
+  await fakeBrowser(page, { share: 'ok', clipboard: 'ok' });
+  const { errors, me } = await start(page, context);
+  const npub = npubFromHex(me.pubkey);
+  await page.goto('/#/me');
+  await page.getByRole('button', { name: '共有', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__shares.length)).toBe(1);
+  expect(await page.evaluate(() => window.__shares[0])).toEqual({ text: npub });
+  expect(await page.evaluate(() => window.__copies)).toBe(0);
+  await expect(page.getByText('コピーしました', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('共有', { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('my-share-requested.png') });
+  expect(errors).toEqual([]);
+});
+
+test('共有シートをやめたときは、何も出さず、コピーもしない', async ({ page, context }) => {
+  await fakeBrowser(page, { share: 'abort', clipboard: 'ok' });
+  const { errors } = await start(page, context);
+  await page.goto('/#/me');
+  await page.getByRole('button', { name: '共有', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__shares.length)).toBe(1);
+  // 結果が出るまで少し待ってから、何も出ていないことを確かめる
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => window.__copies)).toBe(0);
+  await expect(page.getByText('コピーしました', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('共有', { exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('共有が許可されないときは、コピーに回し、「コピーしました」を出す', async ({ page, context }) => {
+  await fakeBrowser(page, { share: 'denied', clipboard: 'ok' });
+  const { errors, me } = await start(page, context);
+  const npub = npubFromHex(me.pubkey);
+  await page.goto('/#/me');
+  await page.getByRole('button', { name: '共有', exact: true }).click();
+  await expect(page.getByText('コピーしました', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => window.__copied)).toBe(npub);
+  expect(errors).toEqual([]);
+});
+
+test('コピーもできないときは、「コピーできません」を出す', async ({ page, context }) => {
+  await fakeBrowser(page, { share: 'none', clipboard: 'denied' });
+  const { errors } = await start(page, context);
+  await page.goto('/#/me');
+  await page.getByRole('button', { name: '共有', exact: true }).click();
+  await expect(page.getByText('コピーできません', { exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});

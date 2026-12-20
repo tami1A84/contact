@@ -353,12 +353,24 @@ a.cell:active { background: var(--surface-pressed); }
   list-style: none;
 }
 .action {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--gap-xs);
   font: var(--text-label);
   color: var(--label-on-media);
+}
+/* 共有の結果（コピーしました）は、ラベルの下に重ねて出す。並びは動かさない（ラベルの幅を変えない） */
+.action__notice {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font: var(--text-label);
+  color: var(--label-on-media);
+  pointer-events: none;
 }
 /* 押せない状態は、色を変えずに薄くする（ガイド：pattern.contact-card） */
 /* 押せない見た目（Zapで lud16 がないとき）。ガイドは aria-disabled だけを決めていて、見た目は決めていない。
