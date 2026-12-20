@@ -1,10 +1,11 @@
 // 連絡先カード（1人の詳細）とマイカード（pattern.contact-card）
 // 上に並ぶアクションボタンは見た目だけ。メッセージ・Zap・共有・ノートには機能を付けない。
+// ただし、マイカードの「QRコード」は、Nostr ID のQRコードを開く（読むだけ）。
 // Zapボタンも、ほかのボタンと同じ色にする（黄色のトークン --zap は使わない）。
 import { el, icon } from '../dom.js';
 import { avatar, glassCapsule, glassCircle, nav } from '../components.js';
 import { cleanBody, cleanLine, displayName, httpsUrl, nip05Parts, npubOf, shortNpub } from '../format.js';
-import { openAdd, openMenu, openProfileEdit, openRemove } from '../write-actions.js';
+import { openAdd, openMenu, openMyQr, openProfileEdit, openRemove } from '../write-actions.js';
 
 const CONTACT_ACTIONS = [
   { label: 'メッセージ', icon: 'msg' },
@@ -14,10 +15,10 @@ const CONTACT_ACTIONS = [
 ];
 const MY_ACTIONS = [
   { label: '共有', icon: 'share' },
-  { label: 'QRコード', icon: 'qr' },
+  { label: 'QRコード', icon: 'qr', onClick: openMyQr },
 ];
 
-function actionItem({ label, icon: name, disabled }) {
+function actionItem({ label, icon: name, disabled, onClick }) {
   return el(
     'li',
     { class: 'action' },
@@ -28,6 +29,7 @@ function actionItem({ label, icon: name, disabled }) {
         type: 'button',
         'aria-label': label,
         'aria-disabled': disabled === undefined ? undefined : String(disabled),
+        onclick: onClick,
       },
       icon(name),
     ),

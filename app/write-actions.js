@@ -13,12 +13,14 @@ import { queryRelays } from './relay.js';
 import { publishEvent } from './publish.js';
 import * as passkey from './passkey.js';
 import { syncAccount } from './sync.js';
-import { hexFromNpub } from './bech32.js';
-import { isHex64 } from './events.js';
+import { npubFromHex } from './bech32.js';
 import { cleanLine } from './format.js';
+import { personKeyFrom } from './person-key.js';
+import { startScan, stopScan } from './qr-scan.js';
 
 const PUBLIC_NOTICE_KEY = 'contacts.public-notice-shown';
-const CLOSED = Object.freeze({ sheet: null, pubkey: null, listId: null, notice: '', shrink: null });
+// scan は、カメラで読むときの状態（null、starting、scanning、denied、unavailable、failed）。カメラは qr-scan.js が持つ
+const CLOSED = Object.freeze({ sheet: null, pubkey: null, listId: null, notice: '', shrink: null, scan: null });
 const TEXT = Object.freeze({
   badPerson: 'Nostr ID（npub1…）か、公開鍵（64文字の16進数）を入れてください',
   needName: 'リストの名前を入れてください',
@@ -27,6 +29,7 @@ const TEXT = Object.freeze({
   listAlready: 'この人は、すでにこのリストに入っています',
   listNotIn: 'この人は、このリストに入っていません',
   sameName: '名前は変わりません',
+  notNostrId: 'このQRコードは、Nostr ID ではありませんでした。Nostr ID のQRコードを、枠に入れてください',
 });
 
 // 入力欄の文字。公開される情報なので状態には入れず、入力のたびに覚えるだけ（入力のたびに組み直さない）
@@ -83,6 +86,11 @@ export function openRemove(pubkey) {
   retry = null;
   patchWrite({ ...CLOSED, sheet: 'remove', pubkey });
 }
+// マイカードの「QRコード」（Nostr ID のQR。読み取るだけで、書き込みはない）
+export function openMyQr() {
+  retry = null;
+  patchWrite({ ...CLOSED, sheet: 'myQr' });
+}
 export function openNewList() {
   draft = '';
   retry = null;
@@ -104,9 +112,10 @@ export function closeWrite() {
   profileStart = {};
   profileDraft = {};
   retry = null;
+  stopScan();
   const current = writeNow();
-  if (current.sheet === null && current.shrink === null && current.notice === '') return;
-  patchWrite({ sheet: null, pubkey: null, listId: null, notice: '', shrink: null });
+  if (current.sheet === null && current.shrink === null && current.notice === '' && current.scan === null) return;
+  patchWrite({ ...CLOSED });
 }
 
 export function cancelShrink() {
@@ -122,21 +131,41 @@ export function confirmShrink() {
   next?.();
 }
 
-// 入力された Nostr ID（npub）か、公開鍵（16進数）を、16進数にする。形が違えば null
-function personKeyFrom(text) {
-  const value = String(text ?? '')
-    .trim()
-    .toLowerCase();
-  if (isHex64(value)) return value;
-  if (value.startsWith('npub1')) {
-    try {
-      return hexFromNpub(value);
-    } catch {
-      return null;
-    }
+// 入力欄のカメラで、QRコードを読み始める。カメラの許可は、押した処理の中で求める（startScan の中）
+export async function openScan() {
+  const current = writeNow();
+  if (current.scan === 'starting' || current.scan === 'scanning' || current.pending) return;
+  patchWrite({ scan: 'starting', notice: '' });
+  try {
+    if (await startScan(scanned)) patchWrite({ scan: 'scanning' });
+  } catch (error) {
+    patchWrite({ scan: error?.reason ?? 'failed' });
   }
-  return null;
 }
+
+// 読み取りをやめる（入力欄に戻る）
+export function cancelScan() {
+  stopScan();
+  if (writeNow().scan !== null) patchWrite({ scan: null });
+}
+
+// 読めた文字。Nostr ID（npub、nostr:npub、16進数）なら、入力欄に入れて読み取りを止める（追加は、押したときだけ）。
+// 違うものなら、そのことを伝えて読み続ける（伝えるのは、初めの1回だけ）
+function scanned(text) {
+  const pubkey = personKeyFrom(text);
+  if (pubkey === null) {
+    if (writeNow().notice === '') patchWrite({ notice: TEXT.notNostrId });
+    return;
+  }
+  draft = npubFromHex(pubkey);
+  stopScan();
+  patchWrite({ scan: null, notice: '' });
+}
+
+// 別のアプリに切り替えたり、画面を隠したりしたら、読み取りを止める（カメラを切る）
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && writeNow().scan !== null) cancelScan();
+});
 
 // 連絡先（kind:3）の書き込みで、「すでに一覧がある」と見なすか。
 // 読み終わって0人のときだけ、最初の一覧を作れる。それ以外は、読み直して見つからなければ書かない。
@@ -204,6 +233,8 @@ function commit({ pending, request, label, apply, undo, noChange, onSaved }) {
 
 // 連絡先に追加：カードから（相手が決まっている）、または入力欄の Nostr ID から
 export function submitAdd() {
+  // 読み取りの最中に押したら、読み取りを止めてから（カメラを切ってから）送る
+  cancelScan();
   const pubkey = writeNow().pubkey ?? personKeyFrom(draft);
   if (!pubkey) {
     patchWrite({ notice: TEXT.badPerson });

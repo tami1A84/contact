@@ -1,8 +1,10 @@
 // 連絡先とリストの書き込みのシート（flow.contacts-write）。開き方と送り方は write-actions.js にある。
 // 中身は state.write から出す（組み直しのたびに作り直すので、状態に合わせる）。
-import { el } from '../dom.js';
+import { el, icon } from '../dom.js';
 import { sheet } from '../components.js';
-import { displayName } from '../format.js';
+import { displayName, npubOf, shortNpub } from '../format.js';
+import { qrBox } from '../qr.js';
+import { scanVideo } from '../qr-scan.js';
 import { knownPeople } from '../store.js';
 import * as actions from '../write-actions.js';
 
@@ -40,30 +42,68 @@ function button({ label, onclick, primary = false, destructive = false, disabled
   return el('button', { class: classes, type: 'button', disabled, onclick, text: label });
 }
 
-// 連絡先に追加。カードから開いたときは相手の名前を出す。dock から開いたときは、Nostr ID を入れる欄を出す
-function addSheet({ profile, name, pending, notice: message }) {
+// カメラで読めないときの理由（読み取りの状態ごとに、次にできることを書く）
+const SCAN_NOTICE = Object.freeze({
+  denied: 'カメラを使えませんでした。カメラの使用を許可してから、もう一度お試しください。',
+  unavailable: 'この端末では、カメラでQRコードを読み取れません。Nostr ID を入力してください。',
+  failed: 'カメラを開けませんでした。少し待ってから、もう一度お試しください。',
+});
+
+// Nostr ID を入れる欄。右端にカメラのボタン（読み取り中と送信中は押せない）
+function idField({ busy, scanning }) {
+  const input = el('input', {
+    class: 'keys-input',
+    type: 'text',
+    'aria-label': 'Nostr ID または公開鍵',
+    placeholder: 'npub1… または公開鍵',
+    value: actions.draftText(),
+    autocomplete: 'off',
+    autocapitalize: 'off',
+    autocorrect: 'off',
+    spellcheck: 'false',
+    disabled: busy,
+    oninput: (event) => actions.setDraft(event.currentTarget.value),
+  });
+  const camera = el(
+    'button',
+    {
+      class: 'sheet__input-action',
+      type: 'button',
+      'aria-label': 'カメラでQRコードを読み取る',
+      disabled: busy || scanning,
+      onclick: actions.openScan,
+    },
+    icon('camera'),
+  );
+  return el('div', { class: 'sheet__input' }, input, camera);
+}
+
+// 読み取りの面。準備中は文字だけ。読み取り中は映像（組み直しても、同じ映像を入れ直す）
+function scanPanel(scan) {
+  const video = scan === 'scanning' ? scanVideo() : null;
+  return el(
+    'div',
+    { class: 'sheet__scan' },
+    video
+      ? el('div', { class: 'scan' }, video)
+      : el('div', { class: 'scan scan--wait', role: 'status', text: 'カメラを準備しています…' }),
+    video ? para('QRコードを枠に合わせてください。') : null,
+    button({ label: '読み取りをやめる', onclick: actions.cancelScan }),
+  );
+}
+
+// 連絡先に追加。カードから開いたときは相手の名前を出す。dock から開いたときは、Nostr ID を入れる欄（カメラで読むボタンつき）を出す
+function addSheet({ profile, name, pending, notice: message, scan }) {
   const busy = Boolean(pending);
-  const field = profile
-    ? null
-    : el('input', {
-        class: 'keys-input',
-        type: 'text',
-        'aria-label': 'Nostr ID または公開鍵',
-        placeholder: 'npub1… または公開鍵',
-        value: actions.draftText(),
-        autocomplete: 'off',
-        autocapitalize: 'off',
-        autocorrect: 'off',
-        spellcheck: 'false',
-        disabled: busy,
-        oninput: (event) => actions.setDraft(event.currentTarget.value),
-      });
+  const scanning = scan === 'starting' || scan === 'scanning';
   return sheetOf(
     title('連絡先に追加'),
     profile
       ? para(`${name} を連絡先に追加します。`)
       : para('Nostr ID（npub1…）か、公開鍵（64文字の16進数）を入れてください。'),
-    field,
+    profile ? null : idField({ busy, scanning }),
+    scanning ? scanPanel(scan) : null,
+    notice(SCAN_NOTICE[scan]),
     // 最初に追加するときだけ、1度伝える（flow.contacts-write）
     actions.publicNoticeNeeded() ? para('連絡先は公開されます。') : null,
     notice(message),
@@ -71,6 +111,18 @@ function addSheet({ profile, name, pending, notice: message }) {
       button({ label: busy ? '送信中…' : '追加', primary: true, disabled: busy, onclick: actions.submitAdd }),
       button({ label: 'やめる', disabled: busy, onclick: actions.closeWrite }),
     ),
+  );
+}
+
+// マイカードの「QRコード」。自分の Nostr ID を、読み取れる形で出す（読むだけで、書き込みはない）
+function myQrSheet({ pubkey }) {
+  const npub = npubOf(pubkey);
+  return sheetOf(
+    title('QRコード'),
+    para('相手がこのQRコードを読み取ると、あなたを連絡先に追加できます。'),
+    qrBox(npub, 'Nostr ID のQRコード'),
+    el('p', { class: 'sheet__id', text: shortNpub(npub) }),
+    actionsRow(button({ label: '閉じる', onclick: actions.closeWrite })),
   );
 }
 
@@ -260,7 +312,7 @@ function profileSheet({ pending, notice: message }) {
 
 // 開いているシートの配列（0か1つ）。main.js が、画面の後ろに足す
 export function writeSheets(state) {
-  const { sheet: open, pubkey, listId, pending, notice: message, shrink } = state.write;
+  const { sheet: open, pubkey, listId, pending, notice: message, shrink, scan } = state.write;
   if (!open || !state.me) return [];
   const profile = pubkey ? (knownPeople(state).get(pubkey) ?? { pubkey }) : null;
   const ctx = {
@@ -272,10 +324,13 @@ export function writeSheets(state) {
     pending,
     notice: message,
     shrink,
+    scan,
   };
   switch (open) {
     case 'add':
       return [addSheet(ctx)];
+    case 'myQr':
+      return [myQrSheet({ pubkey: state.me.pubkey })];
     case 'menu':
       return [menuSheet(ctx)];
     case 'lists':

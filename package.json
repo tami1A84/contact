@@ -12,6 +12,7 @@
     "test:e2e": "playwright test",
     "test": "npm run test:unit && npm run test:e2e",
     "vendor": "esbuild scripts/vendor.entry.mjs --bundle --format=esm --target=es2020 --minify --legal-comments=inline --outfile=app/vendor/nostr.js",
+    "vendor:qr": "esbuild scripts/vendor-qr-write.entry.mjs --bundle --format=esm --target=es2020 --minify --legal-comments=inline --outfile=app/vendor/qr-write.js && esbuild scripts/vendor-qr-read.entry.mjs --bundle --format=esm --target=es2020 --minify --legal-comments=inline --outfile=app/vendor/qr-read.js",
     "serve:lan": "HOST=0.0.0.0 PORT=4180 node tests/serve.mjs"
   },
   "devDependencies": {
@@ -19,6 +20,8 @@
     "@noble/hashes": "2.5.1",
     "@playwright/test": "1.64.1",
     "esbuild": "0.28.2",
-    "nosskey-sdk": "0.3.1"
+    "jsqr": "1.4.0",
+    "nosskey-sdk": "0.3.1",
+    "qrcode": "1.5.4"
   }
 }
