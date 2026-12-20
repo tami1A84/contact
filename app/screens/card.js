@@ -56,7 +56,7 @@ const POST_ICON = './icons/post-icon.png';
 function contactActions(npub, pubkey) {
   return [
     { label: 'メッセージ', icon: 'msg' },
-    { label: 'Zap', icon: 'zap', needsLightning: true },
+    { label: 'Zap', icon: 'bitcoin', needsLightning: true },
     { label: SHARE_LABEL, icon: 'share', notice: true, onClick: (noticeEl) => copyContactNpub(npub, noticeEl) },
     { label: 'ノート', ...noteAction(pubkey), image: POST_ICON },
   ];
