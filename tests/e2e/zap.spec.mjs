@@ -186,6 +186,38 @@ test('Zap：NWC で払う。依頼は署名して相手の読み先へ、払い�
   expect(errors).toEqual([]);
 });
 
+test('Zap：NIP-44 だけのウォレットでも払える。案内（kind 13194）を読んで NIP-44 で依頼し、NIP-04 の依頼は送らない', async ({
+  page,
+  context,
+}, testInfo) => {
+  // ウォレットが返事をしない場合の時間切れ（60 秒）まで待って、その画面を残す
+  test.setTimeout(150_000);
+  // このウォレットは NIP-44 だけで話し、案内にそう書く。NIP-04 の依頼には返事をしない（読めないので）
+  const wallet = nwcWallet({ walletSecret: WALLET_SECRET, preimage: PREIMAGE, schemes: ['nip44_v2'], info: true });
+  const lightning = [];
+  await routeLightning(page, lightning);
+  const { errors, me } = await start(page, context, { wallet });
+  await page.evaluate(([key, uri]) => localStorage.setItem(key, uri), [`contacts.nwc.${me.pubkey}`, NWC_URI]);
+  await addContact(page, ALICE.pubkey);
+  await page.goto(`/#/p/${ALICE_NPUB}`);
+  await page.getByRole('button', { name: 'Zap', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: '送る', exact: true }).click();
+  // 成功か、失敗の知らせ（返事がない、など）が出るまで待つ。失敗なら、その画面を残してから落ちる
+  const sent = sheet.getByRole('heading', { name: 'Alice Example に送りました' });
+  const failed = sheet.getByRole('status').filter({ hasText: 'ウォレットから返事がありません' });
+  await expect(sent.or(failed)).toBeVisible({ timeout: 90_000 });
+  await sheet.screenshot({ path: testInfo.outputPath('07-zap-nip44-wallet.png') });
+  await expect(sent).toBeVisible();
+  await expect(sheet).toContainText('100 sats を送りました。');
+  // 依頼は NIP-44 で、encryption タグつき。払ったのは、ウォレットが開けた請求書だけ
+  expect(wallet.requests).toHaveLength(1);
+  expect(wallet.requests[0].tags).toContainEqual(['encryption', 'nip44_v2']);
+  expect(wallet.schemesUsed).toEqual(['nip44_v2']);
+  expect(wallet.paid).toEqual([INVOICE]);
+  expect(errors).toEqual([]);
+});
+
 test('Zap：ウォレットがないときは、請求書を見せてコピーできる。払ったかどうかは、この画面では分からないと伝える', async ({
   page,
   context,

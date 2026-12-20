@@ -1,13 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  NIP04,
+  NIP44,
   NwcError,
+  PAY_RESPONSE_KIND,
+  WALLET_INFO_KIND,
   buildPayInvoiceRequest,
+  encryptionOf,
   parseNwcUri,
   payInvoiceWithNwc,
+  walletEncryption,
 } from '../../app/nwc.js';
 import { isValidEvent } from '../../app/events.js';
 import { nip04Decrypt, nip04Encrypt } from '../../app/nip04.js';
+import { nip44Decrypt, nip44Encrypt } from '../../app/nip44.js';
 import { publicKeyOf, signWithSecret } from '../../app/local-sign.js';
 
 const WALLET_SECRET = '0'.repeat(62) + '03';
@@ -22,8 +29,18 @@ const PREIMAGE = 'ab'.repeat(32);
 const uriWith = (relays = [RELAY], secret = CLIENT_SECRET) =>
   `nostr+walletconnect://${WALLET_PUB}?${relays.map((r) => `relay=${encodeURIComponent(r)}`).join('&')}&secret=${secret}`;
 
-// 仮のウォレットのリレー。依頼（EVENT）を受けると、ウォレットの返事を作って送る
-function fakeWalletRelay({ mode = 'reply', body = { result_type: 'pay_invoice', error: null, result: { preimage: PREIMAGE } }, signerSecret = WALLET_SECRET } = {}) {
+// 仮のウォレットのリレー。案内（kind 13194）を求められると、あれば返して窓を閉じる。依頼（EVENT）を受けると、ウォレットの返事を作って送る。
+// schemes は読める暗号（既定は NIP-04 だけ）。読めない暗号の依頼には返事をしない（本物のウォレットと同じ）。
+// info は案内の encryption タグの中身（null なら案内を出さない）。infoSecret で案内の署名の鍵を変えると、なりすましになる。
+function fakeWalletRelay({
+  mode = 'reply',
+  body = { result_type: 'pay_invoice', error: null, result: { preimage: PREIMAGE } },
+  signerSecret = WALLET_SECRET,
+  schemes = ['nip04'],
+  info = null,
+  infoSecret = WALLET_SECRET,
+  infoSilent = false,
+} = {}) {
   const seen = { urls: [], requests: [], filters: [] };
   class FakeSocket {
     constructor(url) {
@@ -39,8 +56,20 @@ function fakeWalletRelay({ mode = 'reply', body = { result_type: 'pay_invoice', 
     send(text) {
       const message = JSON.parse(text);
       if (message[0] === 'REQ') {
-        this.sub = message[1];
-        seen.filters.push(message[2]);
+        const [, subId, filter] = message;
+        seen.filters.push(filter);
+        if (filter.kinds?.includes(WALLET_INFO_KIND)) {
+          if (info !== null) {
+            const event = signWithSecret(
+              { kind: WALLET_INFO_KIND, created_at: 1_800_000_000, tags: [['encryption', info]], content: 'pay_invoice' },
+              infoSecret,
+            );
+            this.onmessage({ data: JSON.stringify(['EVENT', subId, event]) });
+          }
+          if (!infoSilent) this.onmessage({ data: JSON.stringify(['EOSE', subId]) });
+        } else {
+          this.sub = subId;
+        }
         return;
       }
       if (message[0] !== 'EVENT') return;
@@ -52,10 +81,16 @@ function fakeWalletRelay({ mode = 'reply', body = { result_type: 'pay_invoice', 
       }
       this.onmessage({ data: JSON.stringify(['OK', request.id, true, '']) });
       if (mode === 'silent') return;
+      const scheme = request.tags.some((tag) => tag[0] === 'encryption' && tag[1] === NIP44) ? NIP44 : NIP04;
+      if (!schemes.includes(scheme)) return;
       (async () => {
-        const content = await nip04Encrypt(WALLET_SECRET, CLIENT_PUB, JSON.stringify(body));
+        const text = JSON.stringify(body);
+        const content =
+          scheme === NIP44
+            ? await nip44Encrypt(WALLET_SECRET, CLIENT_PUB, text)
+            : await nip04Encrypt(WALLET_SECRET, CLIENT_PUB, text);
         const event = signWithSecret(
-          { kind: 23195, created_at: request.created_at + 1, tags: [['p', CLIENT_PUB], ['e', request.id]], content },
+          { kind: PAY_RESPONSE_KIND, created_at: request.created_at + 1, tags: [['p', CLIENT_PUB], ['e', request.id]], content },
           signerSecret,
         );
         this.onmessage({ data: JSON.stringify(['EVENT', this.sub, event]) });
@@ -101,18 +136,89 @@ test('支払いの依頼：kind 23194、ウォレットへの p タグ、署名�
   assert.deepEqual(body, { method: 'pay_invoice', params: { invoice: INVOICE } });
 });
 
+test('支払いの依頼：NIP-44 を選んだときは、encryption タグを付け、NIP-44 で包む。知らない暗号は作らない', async () => {
+  const request = await buildPayInvoiceRequest({
+    secret: CLIENT_SECRET,
+    walletPubkey: WALLET_PUB,
+    invoice: INVOICE,
+    createdAt: 1_800_000_000,
+    encryption: NIP44,
+  });
+  assert.deepEqual(request.tags, [['p', WALLET_PUB], ['encryption', NIP44]]);
+  assert.equal(isValidEvent(request), true);
+  const body = JSON.parse(await nip44Decrypt(WALLET_SECRET, CLIENT_PUB, request.content));
+  assert.deepEqual(body, { method: 'pay_invoice', params: { invoice: INVOICE } });
+  await assert.rejects(
+    buildPayInvoiceRequest({ secret: CLIENT_SECRET, walletPubkey: WALLET_PUB, invoice: INVOICE, encryption: 'nip99' }),
+    (error) => error instanceof NwcError && error.code === 'invalid-encryption',
+  );
+});
+
 test('支払いの依頼：請求書の形が違うものは作らない', async () => {
   await assert.rejects(buildPayInvoiceRequest({ secret: CLIENT_SECRET, walletPubkey: WALLET_PUB, invoice: 'not an invoice' }), NwcError);
+});
+
+test('案内：encryption タグの nip44_v2 を選び、タグがなければ NIP-04', () => {
+  assert.equal(encryptionOf({ tags: [['encryption', 'nip44_v2 nip04']] }), NIP44);
+  assert.equal(encryptionOf({ tags: [['encryption', 'nip04']] }), NIP04);
+  assert.equal(encryptionOf({ tags: [['d', 'x']] }), NIP04);
+});
+
+test('案内：ウォレットが NIP-44 を挙げたら、依頼は NIP-44 で、encryption タグつき。返事も NIP-44 で読む', async () => {
+  const relay = fakeWalletRelay({ schemes: [NIP44], info: 'nip44_v2 nip04' });
+  const result = await payInvoiceWithNwc({ uri: uriWith(), invoice: INVOICE, now: 1_800_000_000, WebSocketImpl: relay.WebSocketImpl });
+  assert.deepEqual(result, { preimage: PREIMAGE, feesPaid: null });
+  assert.equal(relay.seen.requests.length, 1);
+  const [request] = relay.seen.requests;
+  assert.deepEqual(request.tags, [['p', WALLET_PUB], ['encryption', NIP44]]);
+  assert.equal(JSON.parse(await nip44Decrypt(CLIENT_SECRET, WALLET_PUB, request.content)).params.invoice, INVOICE);
+});
+
+test('案内：NIP-04 だけを挙げたウォレットには、NIP-04 で依頼する（タグは付けない）', async () => {
+  const relay = fakeWalletRelay({ schemes: ['nip04'], info: 'nip04' });
+  const result = await payInvoiceWithNwc({ uri: uriWith(), invoice: INVOICE, WebSocketImpl: relay.WebSocketImpl });
+  assert.deepEqual(result, { preimage: PREIMAGE, feesPaid: null });
+  assert.deepEqual(relay.seen.requests[0].tags, [['p', WALLET_PUB]]);
+  assert.match(relay.seen.requests[0].content, /\?iv=/);
+});
+
+test('案内：案内を出さないウォレットは NIP-04（NIP-47 の決まり）', async () => {
+  const relay = fakeWalletRelay({ schemes: ['nip04'], info: null });
+  const result = await payInvoiceWithNwc({ uri: uriWith(), invoice: INVOICE, WebSocketImpl: relay.WebSocketImpl });
+  assert.deepEqual(result, { preimage: PREIMAGE, feesPaid: null });
+  assert.deepEqual(relay.seen.requests[0].tags, [['p', WALLET_PUB]]);
+});
+
+test('案内：ウォレットの鍵で署名されていない案内は読まない（NIP-04 のまま）', async () => {
+  const relay = fakeWalletRelay({ schemes: ['nip04'], info: 'nip44_v2', infoSecret: ATTACKER_SECRET });
+  const result = await payInvoiceWithNwc({ uri: uriWith(), invoice: INVOICE, WebSocketImpl: relay.WebSocketImpl });
+  assert.deepEqual(result, { preimage: PREIMAGE, feesPaid: null });
+  assert.deepEqual(relay.seen.requests[0].tags, [['p', WALLET_PUB]]);
+});
+
+test('案内：時間切れまでに窓が閉じなければ NIP-04 にして、支払いは続ける。どのリレーにもつながらなければ relay-unreachable', async () => {
+  const silent = fakeWalletRelay({ infoSilent: true });
+  assert.equal(await walletEncryption({ relays: [RELAY], walletPubkey: WALLET_PUB, timeoutMs: 50, WebSocketImpl: silent.WebSocketImpl }), NIP04);
+  class Broken {
+    constructor() {
+      throw new Error('no socket');
+    }
+  }
+  await assert.rejects(
+    walletEncryption({ relays: [RELAY], walletPubkey: WALLET_PUB, WebSocketImpl: Broken }),
+    (error) => error instanceof NwcError && error.code === 'relay-unreachable',
+  );
 });
 
 test('支払い：ウォレットの返事が来たら、その preimage を返す。依頼は接続先のリレーへ、返事の窓（REQ）は依頼の id で絞る', async () => {
   const relay = fakeWalletRelay();
   const result = await payInvoiceWithNwc({ uri: uriWith(), invoice: INVOICE, now: 1_800_000_000, WebSocketImpl: relay.WebSocketImpl });
   assert.deepEqual(result, { preimage: PREIMAGE, feesPaid: null });
-  assert.deepEqual(relay.seen.urls, [RELAY]);
+  assert.deepEqual([...new Set(relay.seen.urls)], [RELAY]);
   assert.equal(relay.seen.requests.length, 1);
-  assert.equal(relay.seen.filters[0]['#e'][0], relay.seen.requests[0].id);
-  assert.deepEqual(relay.seen.filters[0].authors, [WALLET_PUB]);
+  const responseFilter = relay.seen.filters.find((filter) => filter.kinds?.includes(PAY_RESPONSE_KIND));
+  assert.equal(responseFilter['#e'][0], relay.seen.requests[0].id);
+  assert.deepEqual(responseFilter.authors, [WALLET_PUB]);
 });
 
 test('支払い：ウォレットがエラーを返したら、そのコードを wallet-error で返す', async () => {
@@ -147,6 +253,12 @@ test('支払い：リレーが依頼を断ったら、relay-unreachable（理由
   );
 });
 
-test('支払い：接続文字列が読めないときは invalid-uri', async () => {
+test('支払い：接続文字列が読めないときは invalid-uri（請求書の形が違うときは、ウォレットに何も聞かない）', async () => {
   await assert.rejects(payInvoiceWithNwc({ uri: 'bogus', invoice: INVOICE }), (error) => error.code === 'invalid-uri');
+  const relay = fakeWalletRelay();
+  await assert.rejects(
+    payInvoiceWithNwc({ uri: uriWith(), invoice: 'not an invoice', WebSocketImpl: relay.WebSocketImpl }),
+    (error) => error.code === 'invalid-invoice',
+  );
+  assert.equal(relay.seen.urls.length, 0);
 });

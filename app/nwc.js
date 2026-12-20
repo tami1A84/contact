@@ -1,13 +1,18 @@
-// Nostr Wallet Connect（NIP-47）の支払い（pay_invoice）。接続文字列を受け取り、依頼を送って、ウォレットの返事を待つ。
-// 接続文字列の秘密（secret）は、この関数の中で使うだけ。保存も表示もしない（呼び出し側が決める）。
+// Nostr Wallet Connect（NIP-47）の支払い（pay_invoice）。接続文字列を受け取り、ウォレットの案内（kind 13194）で使う暗号を決め、
+// 依頼を送って、ウォレットの返事を待つ。接続文字列の秘密（secret）は、この関数の中で使うだけ。保存も表示もしない（呼び出し側が決める）。
 import { isValidEvent } from './events.js';
 import { normalizeRelayUrl } from './relay.js';
 import { nip04Decrypt, nip04Encrypt } from './nip04.js';
+import { nip44Decrypt, nip44Encrypt } from './nip44.js';
 import { publicKeyOf, signWithSecret } from './local-sign.js';
 
 export const PAY_REQUEST_KIND = 23194;
 export const PAY_RESPONSE_KIND = 23195;
+export const WALLET_INFO_KIND = 13194;
 export const DEFAULT_TIMEOUT_MS = 60_000;
+export const INFO_TIMEOUT_MS = 5_000;
+export const NIP04 = 'nip04';
+export const NIP44 = 'nip44_v2';
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const BOLT11 = /^ln[a-z0-9]+$/i;
@@ -47,12 +52,26 @@ export function parseNwcUri(raw) {
   return { walletPubkey, relays, secret, clientPubkey, lud16: params.get('lud16') || null };
 }
 
-// 支払いの依頼（kind 23194）。内容は NIP-04 で暗号化し、接続文字列の秘密で署名する
-export async function buildPayInvoiceRequest({ secret, walletPubkey, invoice, createdAt = Math.floor(Date.now() / 1000) }) {
-  if (!HEX64.test(walletPubkey)) throw new NwcError('invalid-uri', 'wallet');
+// ウォレットの案内（kind 13194）の encryption タグから、使う暗号を決める。NIP-44 があれば NIP-44。タグがなければ NIP-04（NIP-47）
+export function encryptionOf(info) {
+  const tag = info.tags.find((t) => t[0] === 'encryption');
+  return (tag?.[1] ?? '').split(/\s+/).includes(NIP44) ? NIP44 : NIP04;
+}
+
+function assertInvoice(invoice) {
   if (typeof invoice !== 'string' || !BOLT11.test(invoice)) throw new NwcError('invalid-invoice');
-  const content = await nip04Encrypt(secret, walletPubkey, JSON.stringify({ method: 'pay_invoice', params: { invoice } }));
-  return signWithSecret({ kind: PAY_REQUEST_KIND, created_at: createdAt, tags: [['p', walletPubkey]], content }, secret);
+}
+
+// 支払いの依頼（kind 23194）。内容は選んだ暗号で包み、接続文字列の秘密で署名する。NIP-44 のときは、その旨をタグに書く
+export async function buildPayInvoiceRequest({ secret, walletPubkey, invoice, createdAt = Math.floor(Date.now() / 1000), encryption = NIP04 }) {
+  if (!HEX64.test(walletPubkey)) throw new NwcError('invalid-uri', 'wallet');
+  assertInvoice(invoice);
+  if (encryption !== NIP04 && encryption !== NIP44) throw new NwcError('invalid-encryption');
+  const plain = JSON.stringify({ method: 'pay_invoice', params: { invoice } });
+  const nip44 = encryption === NIP44;
+  const content = nip44 ? await nip44Encrypt(secret, walletPubkey, plain) : await nip04Encrypt(secret, walletPubkey, plain);
+  const tags = nip44 ? [['p', walletPubkey], ['encryption', NIP44]] : [['p', walletPubkey]];
+  return signWithSecret({ kind: PAY_REQUEST_KIND, created_at: createdAt, tags, content }, secret);
 }
 
 // 返事が、この依頼へのものかを確かめる（ウォレットの公開鍵、e タグ、p タグ、署名）
@@ -62,6 +81,92 @@ function isResponseFor(event, { requestId, walletPubkey, clientPubkey }) {
   const hasE = tags.some((tag) => tag[0] === 'e' && tag[1] === requestId);
   const hasP = tags.some((tag) => tag[0] === 'p' && tag[1] === clientPubkey);
   return hasE && hasP && isValidEvent(event);
+}
+
+// 案内が、ウォレット本人の署名つきで、案内（kind 13194）であるか
+function isInfoFrom(event, walletPubkey) {
+  return Boolean(event) && event.kind === WALLET_INFO_KIND && event.pubkey === walletPubkey && isValidEvent(event);
+}
+
+// 開いている窓を閉じ、接続を閉じる（閉じられなくても、結果は変わらない）
+function closeSockets(sockets, subId) {
+  for (const socket of sockets) {
+    try {
+      if (socket.readyState === 1) socket.send(JSON.stringify(['CLOSE', subId]));
+    } catch {
+      // 閉じられなくても結果は変わらない
+    }
+    try {
+      socket.close();
+    } catch {
+      // 同上
+    }
+  }
+}
+
+// ウォレットの案内を読み、使う暗号を決める。案内がないとき（どのリレーも返さない、時間切れ）は NIP-04（NIP-47 の決まり）。
+// どのリレーにもつながらないときは relay-unreachable。案内は、ウォレット本人の署名があるものだけ使う
+export function walletEncryption({ relays, walletPubkey, timeoutMs = INFO_TIMEOUT_MS, WebSocketImpl = globalThis.WebSocket }) {
+  if (!Array.isArray(relays) || relays.length === 0) return Promise.reject(new NwcError('relay-unreachable', 'no-relay'));
+  return new Promise((resolve, reject) => {
+    const subId = `nwc-info-${Math.random().toString(36).slice(2, 10)}`;
+    const sockets = [];
+    // 各リレーの状態：open（待っている）、answered（案内の窓を閉じた）、failed（つながらなかった）
+    const states = relays.map(() => 'open');
+    let finished = false;
+    let timer = null;
+
+    const finish = (settle, value) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      closeSockets(sockets, subId);
+      settle(value);
+    };
+    const settleIfDone = () => {
+      if (states.every((state) => state === 'failed')) finish(reject, new NwcError('relay-unreachable', 'info'));
+      else if (states.every((state) => state !== 'open')) finish(resolve, NIP04);
+    };
+    const mark = (index, state) => {
+      if (finished || states[index] !== 'open') return;
+      states[index] = state;
+      settleIfDone();
+    };
+
+    timer = setTimeout(() => finish(resolve, NIP04), timeoutMs);
+    relays.forEach((url, index) => {
+      if (finished) return;
+      let socket;
+      try {
+        socket = new WebSocketImpl(url);
+      } catch {
+        mark(index, 'failed');
+        return;
+      }
+      sockets.push(socket);
+      socket.onopen = () => {
+        try {
+          socket.send(JSON.stringify(['REQ', subId, { kinds: [WALLET_INFO_KIND], authors: [walletPubkey], limit: 1 }]));
+        } catch {
+          mark(index, 'failed');
+        }
+      };
+      socket.onmessage = (message) => {
+        if (finished) return;
+        let data;
+        try {
+          data = JSON.parse(message.data);
+        } catch {
+          return;
+        }
+        if (!Array.isArray(data) || data[1] !== subId) return;
+        if (data[0] === 'EVENT' && isInfoFrom(data[2], walletPubkey)) finish(resolve, encryptionOf(data[2]));
+        if (data[0] === 'EOSE') mark(index, 'answered');
+      };
+      socket.onerror = () => mark(index, 'failed');
+      socket.onclose = () => mark(index, 'failed');
+    });
+  });
 }
 
 // 依頼を送り、返事（kind 23195）を待つ。最初に確かめられた返事を使い、そのほかは捨てる
@@ -85,18 +190,7 @@ export function exchangeWithWallet({
       if (finished) return;
       finished = true;
       clearTimeout(timer);
-      for (const socket of sockets) {
-        try {
-          if (socket.readyState === 1) socket.send(JSON.stringify(['CLOSE', subId]));
-        } catch {
-          // 閉じられなくても結果は変わらない
-        }
-        try {
-          socket.close();
-        } catch {
-          // 同上
-        }
-      }
+      closeSockets(sockets, subId);
       settle(value);
     };
 
@@ -165,11 +259,15 @@ export function exchangeWithWallet({
   });
 }
 
-// ウォレットの返事を読む。エラーの返事は NwcError('wallet-error') にする（コードだけを残す）
-export async function readPayResponse(event, { secret, walletPubkey }) {
+// ウォレットの返事を読む（依頼と同じ暗号で）。エラーの返事は NwcError('wallet-error') にする（コードだけを残す）
+export async function readPayResponse(event, { secret, walletPubkey, encryption = NIP04 }) {
   let data;
   try {
-    data = JSON.parse(await nip04Decrypt(secret, walletPubkey, event.content));
+    const plain =
+      encryption === NIP44
+        ? await nip44Decrypt(secret, walletPubkey, event.content)
+        : await nip04Decrypt(secret, walletPubkey, event.content);
+    data = JSON.parse(plain);
   } catch {
     throw new NwcError('bad-response');
   }
@@ -180,15 +278,23 @@ export async function readPayResponse(event, { secret, walletPubkey }) {
   return { preimage: preimage.toLowerCase(), feesPaid: Number.isSafeInteger(data.result.fees_paid) ? data.result.fees_paid : null };
 }
 
-// 接続文字列のウォレットで請求書を払う。成功なら preimage を返す
-export async function payInvoiceWithNwc({ uri, invoice, now = Math.floor(Date.now() / 1000), timeoutMs, WebSocketImpl }) {
+// 接続文字列のウォレットで請求書を払う。案内で暗号を決め、依頼を送り、返事を読む。成功なら preimage を返す
+export async function payInvoiceWithNwc({ uri, invoice, now = Math.floor(Date.now() / 1000), timeoutMs, infoTimeoutMs, WebSocketImpl }) {
   const connection = parseNwcUri(uri);
   if (!connection) throw new NwcError('invalid-uri');
+  assertInvoice(invoice);
+  const encryption = await walletEncryption({
+    relays: connection.relays,
+    walletPubkey: connection.walletPubkey,
+    timeoutMs: infoTimeoutMs,
+    WebSocketImpl,
+  });
   const request = await buildPayInvoiceRequest({
     secret: connection.secret,
     walletPubkey: connection.walletPubkey,
     invoice,
     createdAt: now,
+    encryption,
   });
   const response = await exchangeWithWallet({
     relays: connection.relays,
@@ -198,6 +304,5 @@ export async function payInvoiceWithNwc({ uri, invoice, now = Math.floor(Date.no
     timeoutMs,
     WebSocketImpl,
   });
-  return readPayResponse(response, { secret: connection.secret, walletPubkey: connection.walletPubkey });
+  return readPayResponse(response, { secret: connection.secret, walletPubkey: connection.walletPubkey, encryption });
 }
-

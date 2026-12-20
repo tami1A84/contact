@@ -1,21 +1,12 @@
-// NIP-04（NWC の通信に使う）。鍵の共有は secp256k1 の ECDH、暗号は AES-256-CBC（Web Crypto）。
-// 暗号文は「base64 の本文?iv=base64 の iv」。NIP-44 はまだ使わない。
+// NIP-04（NWC の通信に使う。ウォレットが NIP-44 を選べないときの暗号）。鍵の共有は secp256k1 の ECDH、暗号は AES-256-CBC（Web Crypto）。
+// 暗号文は「base64 の本文?iv=base64 の iv」。NIP-44 は nip44.js。
 import { hexToBytes, secp256k1 } from './vendor/nostr.js';
+import { fromBase64, toBase64 } from './base64.js';
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const FORMAT = /^([A-Za-z0-9+/]+={0,2})\?iv=([A-Za-z0-9+/]+={0,2})$/;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-
-function toBase64(bytes) {
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
-
-function fromBase64(text) {
-  return Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
-}
 
 // 自分の秘密鍵と相手の公開鍵（x 座標）から、共有の鍵を作る。共有点の x 座標が AES の鍵
 async function aesKey(secretHex, pubkeyHex) {

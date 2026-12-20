@@ -14,6 +14,7 @@ import { keysScreen } from './screens/keys.js';
 import { writeSheets } from './screens/write-sheets.js';
 import { closeSheetOnLeave, openAddFromLink } from './write-actions.js';
 import { rememberPendingAdd, takePendingAdd } from './add-link.js';
+import { followVisualViewport } from './keyboard.js';
 
 const app = document.getElementById('app');
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -151,6 +152,8 @@ const startRoute = parseRoute(location.hash);
 if (getState().me && (startRoute.name === 'root' || startRoute.name === 'welcome')) {
   history.replaceState(null, '', '#/lists');
 }
+// キーボードが出たとき、シートを見えている場所の中に収める（keyboard.js）
+followVisualViewport();
 startHistory();
 // 鍵が残っている人は、保存しておいた連絡先をまず出す（ローカルファースト。保存の読み出しは短い時間までしか待たない）
 if (remembered) await showCachedAccount(remembered.pubkey);
