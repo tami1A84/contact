@@ -2,6 +2,7 @@
 // 直接モード（createNostrKey）で鍵を作る。秘密鍵の値は、ここから外に出さない。
 import { NosskeyManager, hexToBytes } from './vendor/nostr.js';
 import { canCreatePasskey } from './origin.js';
+import { forgetNwcUri } from './nwc-store.js';
 
 // パスキーの名前（iCloudキーチェーンの一覧に出る）。SDKの初期値（user@example.com）は使わない
 const PASSKEY_USER = { name: '連絡先', displayName: '連絡先' };
@@ -97,8 +98,11 @@ export function backupOf(keyInfo) {
 }
 
 // ログアウト：今の鍵だけ外す。登録簿は残すので、同じパスキーでまた入れる（ガイド）
+// ウォレットの接続情報は、この端末から消す（オーナーの決定、2026-12-20）。
 export function logout() {
+  const current = nosskey().getCurrentKeyInfo();
   nosskey().clearCurrentKeyInfo();
+  if (current) forgetNwcUri(current.pubkey);
 }
 
 // この端末からアカウントを消す：登録簿から外す。パスキーは消えない。今の鍵なら、今の鍵も外す
@@ -109,12 +113,19 @@ export function forgetAccount(keyInfo) {
   if (current?.pubkey === keyInfo.pubkey && current?.credentialId === keyInfo.credentialId) {
     nosskey().clearCurrentKeyInfo();
   }
+  // 同じ公開鍵のパスキーがほかに残っていれば、アカウントは残るので、接続情報も残す
+  if (!hasAccount(keyInfo.pubkey)) forgetNwcUri(keyInfo.pubkey);
 }
 
 // 秘密鍵の書き出し（16進）。Face IDを毎回求めるため、キャッシュを消してから呼ぶ（ガイド）。値は、呼び出し側の表示にだけ使う
 export async function exportSecretHex(keyInfo) {
   nosskey().clearAllCachedKeys();
   return nosskey().exportNostrKey(keyInfo);
+}
+
+// キャッシュを消す。Zap は送るたびに Face ID で確認するため、送る前に呼ぶ（60秒のキャッシュを残さない）
+export function clearKeyCache() {
+  nosskey().clearAllCachedKeys();
 }
 
 // 書き込みの署名（flow.passkey-signin）。書き込むときだけ呼ぶ。今の鍵で署名し、Face ID の確認を求める。

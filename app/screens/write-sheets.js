@@ -6,6 +6,8 @@ import { displayName, npubOf, shortNpub } from '../format.js';
 import { qrBox } from '../qr.js';
 import { scanVideo } from '../qr-scan.js';
 import { knownPeople } from '../store.js';
+import { SATS_PRESETS } from '../zap.js';
+import { nwcStatus } from '../nwc-store.js';
 import * as actions from '../write-actions.js';
 
 const TITLE_ID = 'write-title';
@@ -35,11 +37,18 @@ function actionsRow(...buttons) {
   return el('div', { class: 'sheet__actions' }, ...buttons);
 }
 
-function button({ label, onclick, primary = false, destructive = false, disabled = false }) {
+function button({ label, onclick, primary = false, destructive = false, disabled = false, pressed }) {
   const classes = ['button', primary ? 'button--primary' : 'button--text', destructive ? 'button--destructive' : '']
     .filter(Boolean)
     .join(' ');
-  return el('button', { class: classes, type: 'button', disabled, onclick, text: label });
+  return el('button', {
+    class: classes,
+    type: 'button',
+    disabled,
+    onclick,
+    'aria-pressed': pressed === undefined ? undefined : String(pressed),
+    text: label,
+  });
 }
 
 // カメラで読めないときの理由（読み取りの状態ごとに、次にできることを書く）
@@ -300,13 +309,15 @@ function profileField({ key, label, type = 'text', placeholder = '', multiline =
   return el('label', { class: 'sheet__field' }, el('span', { class: 'sheet__label', text: label }), input);
 }
 
-function profileSheet({ pending, notice: message }) {
+function profileSheet({ state, pending, notice: message, nwcNotice }) {
   const busy = Boolean(pending);
   return sheetOf(
     title('マイカードを編集'),
     para('変えた項目だけを送ります。確認済みアドレスと写真は、変わりません。'),
     ...PROFILE_ROWS.map((row) => profileField({ ...row, busy })),
     notice(message),
+    // ウォレットは、保存とは別に、押したときに保存される。保存・やめるの並びは、シートの最後のまま
+    nwcBlock({ status: nwcStatus(state.me.pubkey), notice: nwcNotice }),
     actionsRow(
       button({ label: busy ? '送信中…' : '保存', primary: true, disabled: busy, onclick: actions.submitProfile }),
       button({ label: 'やめる', disabled: busy, onclick: actions.closeWrite }),
@@ -314,9 +325,132 @@ function profileSheet({ pending, notice: message }) {
   );
 }
 
+// マイカードの編集の中：ウォレット（Nostr Wallet Connect）。接続情報はこの端末にだけ保存する（kind:0 にもリレーにも出さない）。
+// 表示は、つながっているかと、ウォレットのリレーのホスト名だけ（接続情報の文字列は出さない）
+function nwcBlock({ status, notice: message }) {
+  const input = el('input', {
+    class: 'keys-input',
+    type: 'password',
+    'aria-label': 'ウォレットの接続情報',
+    placeholder: 'nostr+walletconnect://…',
+    autocomplete: 'off',
+    autocorrect: 'off',
+    autocapitalize: 'off',
+    spellcheck: 'false',
+    oninput: (event) => actions.setNwcDraft(event.currentTarget.value),
+  });
+  input.value = actions.nwcText();
+  return el(
+    'section',
+    { class: 'sheet__group', 'aria-label': 'ウォレット（Nostr Wallet Connect）' },
+    el('p', { class: 'sheet__label', text: 'ウォレット（Nostr Wallet Connect）' }),
+    para(status.connected ? `つながっています（リレー：${status.host}）。` : 'つながっていません。'),
+    para('接続情報は、この端末にだけ保存します。リレーにも、マイカードにも出しません。'),
+    el('label', { class: 'sheet__field' }, el('span', { class: 'sheet__label', text: '接続情報' }), input),
+    notice(message),
+    actionsRow(
+      button({ label: '接続する', primary: true, onclick: actions.saveNwc }),
+      status.connected ? button({ label: '接続を外す', destructive: true, onclick: actions.forgetNwc }) : null,
+    ),
+  );
+}
+
+// 送っている間は、Escape で閉じない（払いの結果を、このシートで見届けられるように）。それ以外は、ふつうに閉じる
+function zapSheetOf(busy, ...children) {
+  return sheet(
+    {
+      labelledBy: TITLE_ID,
+      oncancel: (event) => {
+        if (busy) event.preventDefault();
+        else actions.closeWrite();
+      },
+    },
+    ...children,
+  );
+}
+
+// 連絡先カードの Zap。金額を選び、ひとことを入れて、送る。送るたびに Face ID で確認する（flow.passkey-signin）。
+// ウォレットが無いときは、請求書をコピーして、外のウォレットで払う。
+function zapSheet({ name, notice: message, zap }) {
+  const sats = zap?.sats ?? SATS_PRESETS[1];
+  const busy = Boolean(zap?.sending);
+  if (zap?.paid) {
+    return zapSheetOf(busy,
+      title(`${name} に送りました`),
+      para(`${sats} sats を送りました。`),
+      notice(message),
+      actionsRow(button({ label: '閉じる', primary: true, onclick: actions.closeWrite })),
+    );
+  }
+  if (zap?.invoice) {
+    return zapSheetOf(busy,
+      title(`${name} への請求書`),
+      para(`${sats} sats の請求書です。外のウォレットで払ってください。払っても、この画面は変わりません。`),
+      invoiceField(zap.invoice),
+      notice(message),
+      actionsRow(
+        button({ label: 'コピー', primary: true, onclick: actions.copyInvoice }),
+        button({ label: '閉じる', onclick: actions.closeWrite }),
+      ),
+    );
+  }
+  return zapSheetOf(busy,
+    title(`${name} に Zap`),
+    para('金額を選んで、送るを押してください。送るたびに Face ID で確認します。'),
+    el(
+      'div',
+      { class: 'sheet__actions', role: 'group', 'aria-label': '金額' },
+      ...SATS_PRESETS.map((value) =>
+        button({
+          label: `${value} sats`,
+          primary: value === sats,
+          pressed: value === sats,
+          disabled: busy,
+          onclick: () => actions.setZapSats(value),
+        }),
+      ),
+    ),
+    commentField({ busy }),
+    notice(message),
+    actionsRow(
+      button({ label: busy ? '送信中…' : '送る', primary: true, disabled: busy, onclick: actions.submitZap }),
+      button({ label: 'やめる', disabled: busy, onclick: actions.closeWrite }),
+    ),
+  );
+}
+
+function commentField({ busy }) {
+  const input = el('input', {
+    class: 'keys-input',
+    type: 'text',
+    'aria-label': 'ひとこと（任意）',
+    placeholder: '任意。200文字まで',
+    autocomplete: 'off',
+    autocorrect: 'off',
+    disabled: busy,
+    oninput: (event) => actions.setZapComment(event.currentTarget.value),
+  });
+  input.value = actions.zapCommentText();
+  return el('label', { class: 'sheet__field' }, el('span', { class: 'sheet__label', text: 'ひとこと（任意）' }), input);
+}
+
+// 請求書は長い文字列なので、読み取り専用の欄に入れる（コピーできるように）
+function invoiceField(invoice) {
+  const area = el('textarea', {
+    class: 'keys-input keys-input--area',
+    rows: '4',
+    readonly: true,
+    spellcheck: 'false',
+    autocapitalize: 'off',
+    'aria-label': '請求書',
+  });
+  area.value = invoice;
+  return el('label', { class: 'sheet__field' }, el('span', { class: 'sheet__label', text: '請求書' }), area);
+}
+
 // 開いているシートの配列（0か1つ）。main.js が、画面の後ろに足す
 export function writeSheets(state) {
-  const { sheet: open, pubkey, listId, pending, notice: message, shrink, scan, fromLink } = state.write;
+  const { sheet: open, pubkey, listId, pending, notice: message, shrink, scan, fromLink, zap, nwcNotice } = state.write;
   if (!open || !state.me) return [];
   const profile = pubkey ? (knownPeople(state).get(pubkey) ?? { pubkey }) : null;
   const ctx = {
@@ -330,6 +464,8 @@ export function writeSheets(state) {
     shrink,
     scan,
     fromLink,
+    zap,
+    nwcNotice,
   };
   switch (open) {
     case 'add':
@@ -350,6 +486,8 @@ export function writeSheets(state) {
       return [deleteListSheet({ ...ctx, list: state.lists.find((l) => l.d === listId && !l.isPrivate) ?? null })];
     case 'profile':
       return [profileSheet(ctx)];
+    case 'zap':
+      return [zapSheet(ctx)];
     default:
       return [];
   }
