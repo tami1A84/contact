@@ -6,7 +6,9 @@ import {
   NwcError,
   PAY_RESPONSE_KIND,
   WALLET_INFO_KIND,
+  buildGetInfoRequest,
   buildPayInvoiceRequest,
+  checkWalletConnection,
   encryptionOf,
   parseNwcUri,
   payInvoiceWithNwc,
@@ -261,4 +263,51 @@ test('支払い：接続文字列が読めないときは invalid-uri（請求�
     (error) => error.code === 'invalid-invoice',
   );
   assert.equal(relay.seen.urls.length, 0);
+});
+
+test('接続の確認の依頼：kind 23194、ウォレットへの p タグ、内容は get_info（params は空）。NIP-44 を選んだときは encryption タグつき', async () => {
+  const request = await buildGetInfoRequest({ secret: CLIENT_SECRET, walletPubkey: WALLET_PUB, createdAt: 1_800_000_000 });
+  assert.equal(request.kind, 23194);
+  assert.deepEqual(request.tags, [['p', WALLET_PUB]]);
+  assert.equal(isValidEvent(request), true);
+  assert.deepEqual(JSON.parse(await nip04Decrypt(WALLET_SECRET, CLIENT_PUB, request.content)), { method: 'get_info', params: {} });
+  const v2 = await buildGetInfoRequest({ secret: CLIENT_SECRET, walletPubkey: WALLET_PUB, createdAt: 1_800_000_000, encryption: NIP44 });
+  assert.deepEqual(v2.tags, [['p', WALLET_PUB], ['encryption', NIP44]]);
+  assert.deepEqual(JSON.parse(await nip44Decrypt(WALLET_SECRET, CLIENT_PUB, v2.content)), { method: 'get_info', params: {} });
+});
+
+test('接続の確認：ウォレットが get_info に返事をしたら、その中身を返す。依頼は接続先のリレーへ、1件だけ', async () => {
+  const relay = fakeWalletRelay({ body: { result_type: 'get_info', error: null, result: { alias: 'テスト', methods: ['pay_invoice'] } } });
+  const info = await checkWalletConnection({ uri: uriWith(), now: 1_800_000_000, WebSocketImpl: relay.WebSocketImpl });
+  assert.deepEqual(info, { alias: 'テスト', methods: ['pay_invoice'] });
+  assert.deepEqual([...new Set(relay.seen.urls)], [RELAY]);
+  assert.equal(relay.seen.requests.length, 1);
+  assert.deepEqual(JSON.parse(await nip04Decrypt(WALLET_SECRET, CLIENT_PUB, relay.seen.requests[0].content)), { method: 'get_info', params: {} });
+});
+
+test('接続の確認：返事が来なければ timeout、エラーの返事は wallet-error、種類の違う返事は bad-response', async () => {
+  const silent = fakeWalletRelay({ mode: 'silent' });
+  await assert.rejects(
+    checkWalletConnection({ uri: uriWith(), timeoutMs: 60, WebSocketImpl: silent.WebSocketImpl }),
+    (error) => error instanceof NwcError && error.code === 'timeout',
+  );
+  const refused = fakeWalletRelay({ body: { result_type: 'get_info', error: { code: 'UNAUTHORIZED', message: 'x' }, result: null } });
+  await assert.rejects(
+    checkWalletConnection({ uri: uriWith(), WebSocketImpl: refused.WebSocketImpl }),
+    (error) => error instanceof NwcError && error.code === 'wallet-error' && error.detail === 'UNAUTHORIZED',
+  );
+  const other = fakeWalletRelay({ body: { result_type: 'pay_invoice', error: null, result: { preimage: PREIMAGE } } });
+  await assert.rejects(
+    checkWalletConnection({ uri: uriWith(), WebSocketImpl: other.WebSocketImpl }),
+    (error) => error instanceof NwcError && error.code === 'bad-response' && error.detail === 'result-type',
+  );
+});
+
+test('接続の確認：接続文字列が読めないときは invalid-uri（ウォレットに何も聞かない）', async () => {
+  const relay = fakeWalletRelay();
+  await assert.rejects(
+    checkWalletConnection({ uri: 'https://example.com', WebSocketImpl: relay.WebSocketImpl }),
+    (error) => error instanceof NwcError && error.code === 'invalid-uri',
+  );
+  assert.deepEqual(relay.seen.urls, []);
 });

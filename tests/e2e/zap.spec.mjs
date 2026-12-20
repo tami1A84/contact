@@ -113,17 +113,23 @@ test('Zap：NWC で払う。依頼は署名して相手の読み先へ、払い�
   await page.reload();
   await expect(page.getByRole('heading', { name: '太郎' })).toBeVisible();
 
-  // マイカードの編集で、ウォレットを登録する
+  // マイカードの編集で、ウォレットを登録する。保存を押すと、ウォレットに問い合わせてから保存して閉じる（ボタンは「保存」ひとつ）
   await page.getByRole('button', { name: '編集', exact: true }).click();
   let sheet = page.getByRole('dialog');
   await sheet.getByLabel('ウォレットの接続情報').fill(NWC_URI);
-  await sheet.getByRole('button', { name: '接続する', exact: true }).click();
+  await sheet.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await page.evaluate((key) => localStorage.getItem(key), `contacts.nwc.${me.pubkey}`)).toBe(NWC_URI);
+  // 開き直すと、つながっていることが見える（ホストの名前だけ）。入れた欄は空に戻る
+  await page.getByRole('button', { name: '編集', exact: true }).click();
+  sheet = page.getByRole('dialog');
   await expect(sheet.getByText(`つながっています（リレー：${NWC_HOST}）。`)).toBeVisible();
   await expect(sheet.getByLabel('ウォレットの接続情報')).toHaveValue('');
   // 保存のボタンより上に出ている。ウォレットの欄を画面に入れてから撮る（シートの中で、下にスクロールしている）
   await sheet.getByText(`つながっています（リレー：${NWC_HOST}）。`).scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('02-my-card-nwc-connected.png') });
-  expect(await page.evaluate((key) => localStorage.getItem(key), `contacts.nwc.${me.pubkey}`)).toBe(NWC_URI);
+  // 登録のときは、ウォレットに接続の確認（get_info）を1回送っただけ。払いは送らない
+  expect(wallet.methods).toEqual(['get_info']);
   // 接続情報は、画面にも、リレーに送ったものにも入らない
   expect(await page.content()).not.toContain(CLIENT_SECRET);
   for (const relay of [yabu, indexer]) {
@@ -168,11 +174,13 @@ test('Zap：NWC で払う。依頼は署名して相手の読み先へ、払い�
     ]),
   );
 
-  // 払いは、ウォレットのリレーに届いた1件だけ。請求書は、ウォレットが開けたもの（NIP-04 で暗号化されている）
-  expect(wallet.requests).toHaveLength(1);
-  expect(wallet.requests[0].kind).toBe(23194);
-  expect(wallet.requests[0].tags).toContainEqual(['p', WALLET_PUB]);
-  expect(wallet.requests[0].content).toContain('?iv=');
+  // ウォレットのリレーに届いた依頼は、登録の確認（get_info）と払い（pay_invoice）の2件だけ。請求書は、ウォレットが開けたもの（NIP-04 で暗号化されている）
+  expect(wallet.methods).toEqual(['get_info', 'pay_invoice']);
+  for (const request of wallet.requests) {
+    expect(request.kind).toBe(23194);
+    expect(request.tags).toContainEqual(['p', WALLET_PUB]);
+    expect(request.content).toContain('?iv=');
+  }
   expect(wallet.paid).toEqual([INVOICE]);
   for (const relay of [yabu, indexer]) {
     expect(relay.published.filter((event) => event.kind === 23194)).toEqual([]);
@@ -326,5 +334,83 @@ test('Zap：送っている間は、Escape でシートを閉じられない。�
   await expect(sheet.getByRole('button', { name: '送信中…', exact: true })).toBeVisible();
   await expect(sheet.getByRole('heading', { name: 'Alice Example に送りました' })).toBeVisible({ timeout: 15000 });
   expect(wallet.paid).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
+
+// マイカード（kind:0）を置いて、マイカードの画面で読み直す
+async function putMyCard(page, yabu, me, name) {
+  await page.goto('/#/me');
+  const card = await page.evaluate(
+    async (template) => (await import('/app/passkey.js')).signWithCurrentKey(template),
+    { kind: 0, created_at: Math.floor(Date.now() / 1000) - 60, tags: [], content: JSON.stringify({ name }) },
+  );
+  yabu.store.set(`${me.pubkey}:0`, card);
+  await page.reload();
+  await expect(page.getByRole('heading', { name })).toBeVisible();
+}
+
+test('マイカードの保存：ウォレットが返事をすると、接続を保存して閉じる。マイカードの変更も一緒に送る', async ({ page, context }) => {
+  const wallet = nwcWallet({ walletSecret: WALLET_SECRET, preimage: PREIMAGE });
+  const { errors, yabu, me } = await start(page, context, { wallet });
+  await putMyCard(page, yabu, me, '太郎');
+  await page.getByRole('button', { name: '編集', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('名前', { exact: true }).fill('次郎');
+  await sheet.getByLabel('ウォレットの接続情報').fill(NWC_URI);
+  await sheet.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await page.evaluate((key) => localStorage.getItem(key), `contacts.nwc.${me.pubkey}`)).toBe(NWC_URI);
+  const sent = yabu.published.filter((event) => event.kind === 0 && event.pubkey === me.pubkey).at(-1);
+  expect(JSON.parse(sent.content).name).toBe('次郎');
+  expect(wallet.methods).toEqual(['get_info']);
+  expect(wallet.paid).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('マイカードの保存：ウォレットが返事をしなければ、接続は保存せず、入れた文字を残して知らせる。マイカードの変更は残る', async ({ page, context }, testInfo) => {
+  // どの暗号の依頼も読まないウォレット（返事をしない）。確かめの時間切れ（15 秒）まで待って、その画面を残す
+  test.setTimeout(90_000);
+  const wallet = nwcWallet({ walletSecret: WALLET_SECRET, preimage: PREIMAGE, schemes: [] });
+  const { errors, yabu, me } = await start(page, context, { wallet });
+  await putMyCard(page, yabu, me, '太郎');
+  await page.getByRole('button', { name: '編集', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('名前', { exact: true }).fill('次郎');
+  await sheet.getByLabel('ウォレットの接続情報').fill(NWC_URI);
+  await sheet.getByRole('button', { name: '保存', exact: true }).click();
+  // 確かめている間は、保存が送信中になる
+  await expect(sheet.getByRole('button', { name: '送信中…', exact: true })).toBeVisible();
+  // 返事がないので、接続は保存されず、入れた文字は残る（シートは開いたまま）
+  const notice = sheet.getByRole('status').filter({ hasText: 'ウォレットから返事がありませんでした' });
+  await expect(notice).toBeVisible({ timeout: 60_000 });
+  await expect(sheet.getByLabel('ウォレットの接続情報')).toHaveValue(NWC_URI);
+  expect(await page.evaluate((key) => localStorage.getItem(key), `contacts.nwc.${me.pubkey}`)).toBeNull();
+  // 知らせと、入れた文字が残っているところを、画面に入れてから撮る
+  await notice.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('08-nwc-no-reply.png') });
+  // マイカードの変更は残る（送った kind:0 に、新しい名前が入っている）。払いは送っていない（確かめの依頼が1件だけ）
+  const sent = yabu.published.filter((event) => event.kind === 0 && event.pubkey === me.pubkey).at(-1);
+  expect(JSON.parse(sent.content).name).toBe('次郎');
+  expect(wallet.requests).toHaveLength(1);
+  expect(wallet.paid).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('マイカードの保存：接続情報の形が違うときは、何も送らず、入れた文字を残して直してもらう', async ({ page, context }) => {
+  const wallet = nwcWallet({ walletSecret: WALLET_SECRET, preimage: PREIMAGE });
+  const { errors, yabu, me } = await start(page, context, { wallet });
+  await putMyCard(page, yabu, me, '太郎');
+  await page.getByRole('button', { name: '編集', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('名前', { exact: true }).fill('次郎');
+  await sheet.getByLabel('ウォレットの接続情報').fill('https://example.com/not-a-wallet');
+  await sheet.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(sheet.getByRole('status').filter({ hasText: '接続情報の形が違います' })).toBeVisible();
+  await expect(sheet.getByLabel('ウォレットの接続情報')).toHaveValue('https://example.com/not-a-wallet');
+  await expect(sheet.getByLabel('名前', { exact: true })).toHaveValue('次郎');
+  expect(yabu.published.filter((event) => event.kind === 0 && event.pubkey === me.pubkey)).toEqual([]);
+  expect(wallet.requests).toEqual([]);
+  expect(await page.evaluate((key) => localStorage.getItem(key), `contacts.nwc.${me.pubkey}`)).toBeNull();
   expect(errors).toEqual([]);
 });
