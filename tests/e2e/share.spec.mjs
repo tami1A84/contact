@@ -73,6 +73,8 @@ test('共有シートが使えないときは、リンクをコピーし、「�
   const npub = npubFromHex(me.pubkey);
   await page.goto('/#/me');
   const qr = page.getByRole('button', { name: 'QRコード', exact: true });
+  // 描画を待ってから位置を測る（goto のあとは、まだ描画されていないことがある）
+  await expect(qr).toBeVisible();
   for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: scheme });
     const qrBefore = await qr.boundingBox();
