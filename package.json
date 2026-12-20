@@ -16,6 +16,7 @@
     "serve:lan": "HOST=0.0.0.0 PORT=4180 node tests/serve.mjs"
   },
   "devDependencies": {
+    "@noble/ciphers": "2.5.0",
     "@noble/curves": "2.5.1",
     "@noble/hashes": "2.5.1",
     "@playwright/test": "1.64.1",

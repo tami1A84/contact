@@ -1,17 +1,32 @@
-// ウォレット（NWC、NIP-47）の代わり。接続文字列のリレーで支払いの依頼（kind 23194）を受け、NIP-04 で返事（kind 23195）を返す。
-// 届いた依頼と、払った請求書を記録する（払いの依頼が、ウォレットのリレーにだけ届いたことを確かめるため）。
+// ウォレット（NWC、NIP-47）の代わり。接続文字列のリレーで、案内（kind 13194）と支払いの依頼（kind 23194）を受け、返事（kind 23195）を返す。
+// schemes は読める暗号（['nip04']、['nip44_v2']、['nip44_v2', 'nip04'] など）。読めない暗号の依頼には返事をしない（本物のウォレットと同じ）。
+// info: true のとき、案内（kind 13194、encryption タグに schemes を並べたもの）を出す。false のときは出さない（NIP-04 として扱われる）。
+// 届いた依頼と、払った請求書、使った暗号を記録する（払いの依頼が、ウォレットのリレーにだけ届いたことを確かめるため）。
 // error を渡すと、返事に error を入れて断る（ウォレットが断ったときの画面を確かめるため）。
 // delayMs で、返事を遅らせる（送信中の画面を確かめるため）。
 import { publicKeyOf, signWithSecret } from '../../app/local-sign.js';
 import { nip04Decrypt, nip04Encrypt } from '../../app/nip04.js';
+import { nip44Decrypt, nip44Encrypt } from '../../app/nip44.js';
 
-export function nwcWallet({ walletSecret, preimage, error = null, delayMs = 0 }) {
+export function nwcWallet({ walletSecret, preimage, error = null, delayMs = 0, schemes = ['nip04'], info = false }) {
   const wallet = {
     walletPubkey: publicKeyOf(walletSecret),
     requests: [],
     paid: [],
+    schemesUsed: [],
     subs: [],
   };
+  const infoEvent = info
+    ? signWithSecret(
+        {
+          kind: 13194,
+          created_at: Math.floor(Date.now() / 1000),
+          tags: [['encryption', schemes.join(' ')]],
+          content: 'pay_invoice',
+        },
+        walletSecret,
+      )
+    : null;
   wallet.handler = (ws) => {
     ws.onMessage(async (raw) => {
       let message;
@@ -23,6 +38,9 @@ export function nwcWallet({ walletSecret, preimage, error = null, delayMs = 0 })
       if (message[0] === 'REQ') {
         const [, subId, ...filters] = message;
         wallet.subs.push({ ws, subId, filters });
+        if (infoEvent && filters.some((filter) => filter.kinds?.includes(13194))) {
+          ws.send(JSON.stringify(['EVENT', subId, infoEvent]));
+        }
         ws.send(JSON.stringify(['EOSE', subId]));
         return;
       }
@@ -34,12 +52,20 @@ export function nwcWallet({ walletSecret, preimage, error = null, delayMs = 0 })
       const request = message[1];
       wallet.requests.push(request);
       ws.send(JSON.stringify(['OK', request.id, true, '']));
+      const scheme = request.tags.some((tag) => tag[0] === 'encryption' && tag[1] === 'nip44_v2') ? 'nip44_v2' : 'nip04';
+      if (!schemes.includes(scheme)) return;
       if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
-      const body = JSON.parse(await nip04Decrypt(walletSecret, request.pubkey, request.content));
+      const body = JSON.parse(
+        scheme === 'nip44_v2'
+          ? await nip44Decrypt(walletSecret, request.pubkey, request.content)
+          : await nip04Decrypt(walletSecret, request.pubkey, request.content),
+      );
       wallet.paid.push(body.params.invoice);
+      wallet.schemesUsed.push(scheme);
       const result = error
         ? { result_type: 'pay_invoice', error: { code: error, message: 'test refusal' } }
         : { result_type: 'pay_invoice', result: { preimage, fees_paid: 0 } };
+      const text = JSON.stringify(result);
       const response = signWithSecret(
         {
           kind: 23195,
@@ -48,7 +74,10 @@ export function nwcWallet({ walletSecret, preimage, error = null, delayMs = 0 })
             ['p', request.pubkey],
             ['e', request.id],
           ],
-          content: await nip04Encrypt(walletSecret, request.pubkey, JSON.stringify(result)),
+          content:
+            scheme === 'nip44_v2'
+              ? await nip44Encrypt(walletSecret, request.pubkey, text)
+              : await nip04Encrypt(walletSecret, request.pubkey, text),
         },
         walletSecret,
       );
