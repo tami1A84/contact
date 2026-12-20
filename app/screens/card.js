@@ -13,8 +13,8 @@ import { copyText, shareOrCopy } from '../share.js';
 import { noteAction } from '../post-link.js';
 import { openAdd, openMenu, openMyQr, openProfileEdit, openRemove } from '../write-actions.js';
 
-// 共有の結果（コピーしました など）は、ラベルの下に重ねて短く出す（トーストは使わない。ガイド：platform.safari）。
-// 並びを動かさないよう、ラベルの幅は変えない（app.css の .action__notice）
+// 共有の結果（コピーしました など）は、ボタンの下に重ねて短く出す（トーストは使わない。ガイド：platform.safari）。
+// 並びを動かさないよう、ボタンの下に重ねる（app.css の .action__notice）
 const SHARE_LABEL = '共有';
 const SHARE_NOTICE = { copied: 'コピーしました', failed: 'コピーできません' };
 const NOTICE_MS = 2000;
@@ -49,7 +49,7 @@ function myActions(npub) {
   ];
 }
 
-// ノートのアイコンは Post のアイコン（issue #23）。アイコンの見た目は、りんごの確認を待つ
+// ノートのアイコンは Post のアプリアイコン（issue #23）。白黒の決まりの例外（foundation.color）
 const POST_ICON = './icons/post-icon.png';
 
 // 連絡先カードのアクション：メッセージ・Zap は見た目だけ。共有は npub をコピーする。ノートは Post のその人のページを開く
@@ -64,8 +64,8 @@ function contactActions(npub, pubkey) {
 
 // notice のあるアクションには、結果を出す場所を作り、onClick に渡す。
 // href のあるアクションは、ほかのページを開くリンク。image は、アイコンの代わりに出す画像（Post のアイコン）
-// hideLabel のときは文字のラベルを出さない（連絡先カードのボタン。オーナーの答え、2026-12-20）。名前は aria-label で持つ
-function actionItem({ label, icon: name, disabled, onClick, notice, href, image, hideLabel }) {
+// 文字のラベルは出さない（オーナーの答え、2026-12-20。マイカードも連絡先カードも）。名前は aria-label で持つ
+function actionItem({ label, icon: name, disabled, onClick, notice, href, image }) {
   const noticeEl = notice ? el('span', { class: 'action__notice', role: 'status' }) : null;
   const face = image ? el('img', { class: 'action__image', src: image, alt: '', width: 60, height: 60 }) : icon(name);
   const control = href
@@ -81,7 +81,7 @@ function actionItem({ label, icon: name, disabled, onClick, notice, href, image,
         },
         face,
       );
-  return el('li', { class: 'action' }, control, hideLabel ? null : el('span', { class: 'action__label', text: label }), noticeEl);
+  return el('li', { class: 'action' }, control, noticeEl);
 }
 
 function textField(label, value) {
@@ -200,8 +200,6 @@ export function cardScreen(state, { profile, isMe, backHref }) {
   // Zap は lud16 があるときだけ押せる（ガイド）。ないときは aria-disabled="true"。ノートは公開鍵の形が合わないときだけ押せない（noteAction）
   const actions = (isMe ? myActions(npub) : contactActions(npub, profile.pubkey)).map((action) => ({
     ...action,
-    // 連絡先カードのボタンは文字のラベルを出さない（オーナーの答え、2026-12-20）。マイカードは、これまでどおり
-    hideLabel: !isMe,
     disabled: action.needsLightning ? !lightning : action.disabled,
   }));
   // 連絡先に入っているか（書き込みの操作を、入っているかで切り替える）

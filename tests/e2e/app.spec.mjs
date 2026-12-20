@@ -209,11 +209,13 @@ test('Zapは、lud16がないとき押せない見た目にする（機能は付
   await expect(page.locator('[aria-disabled="true"]')).toHaveCount(0);
 });
 
-test('自分のカード：共有とQRコードだけを出す', async ({ page }) => {
+test('自分のカード：共有とQRコードだけを出す。文字のラベルは出さない', async ({ page }) => {
   await open(page, '#/me');
   await expect(page.getByRole('button', { name: '共有', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'QRコード', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'メッセージ', exact: true })).toHaveCount(0);
+  // マイカードも、連絡先カードと同じくボタンの下に文字を出さない（オーナーの指示、2026-12-20）。名前は aria-label で持つ（上の getByRole）
+  await expect(page.locator('.action__label')).toHaveCount(0);
 });
 
 test('見つからない連絡先は、その旨を伝える', async ({ page }) => {

@@ -98,7 +98,7 @@ test('共有シートが使えるときは、追加のリンクを url として
   expect(await page.evaluate(() => window.__shares[0])).toEqual({ url: LINK(npub) });
   expect(await page.evaluate(() => window.__copies)).toBe(0);
   await expect(page.getByText('コピーしました', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('共有', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '共有', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('my-share-requested.png') });
   // 受け取った人がリンクを開いたときの見立て：同じ場所（#/add/…）を開くと、Nostr ID を入れた追加の画面が出る
   const { url } = await page.evaluate(() => window.__shares[0]);
@@ -117,7 +117,7 @@ test('共有シートをやめたときは、何も出さず、コピーもし�
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => window.__copies)).toBe(0);
   await expect(page.getByText('コピーしました', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('共有', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '共有', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

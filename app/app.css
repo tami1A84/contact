@@ -357,11 +357,8 @@ a.cell:active { background: var(--surface-pressed); }
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--gap-xs);
-  font: var(--text-label);
-  color: var(--label-on-media);
 }
-/* 共有の結果（コピーしました）は、ラベルの下に重ねて出す。並びは動かさない（ラベルの幅を変えない） */
+/* 共有の結果（コピーしました）は、ボタンの下に重ねて出す。並びは動かさない */
 .action__notice {
   position: absolute;
   top: 100%;
@@ -374,10 +371,9 @@ a.cell:active { background: var(--surface-pressed); }
 }
 /* 押せない状態は、色を変えずに薄くする（ガイド：pattern.contact-card） */
 /* 押せない見た目（Zapで lud16 がないとき）。ガイドは aria-disabled だけを決めていて、見た目は決めていない。
-   色は変えず、円とラベルを薄くする。li ごと薄くすると、中のガラスが後ろのぼかしを拾えなくなるので掛けない */
-.action [aria-disabled="true"],
-.action [aria-disabled="true"] ~ .action__label { opacity: 0.4; }
-/* ノートの Post のアイコン（issue #23）。ガラスの円いっぱいに、円に切り抜いて出す。見た目はりんごの確認を待つ */
+   色は変えず、円を薄くする。li ごと薄くすると、中のガラスが後ろのぼかしを拾えなくなるので掛けない */
+.action [aria-disabled="true"] { opacity: 0.4; }
+/* ノートの Post のアイコン（issue #23）。ガラスの円いっぱいに、円に切り抜いて出す。色は変えない */
 .action__image { display: block; width: 100%; height: 100%; border-radius: var(--radius-control); object-fit: cover; }
 .fields { display: flex; flex-direction: column; gap: var(--gap-md); width: 100%; }
 .field {
