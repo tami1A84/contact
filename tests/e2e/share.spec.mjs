@@ -1,6 +1,6 @@
 // マイカードの「共有」（issue #18）：iPhone の共有シート（navigator.share）に、追加のリンク（開くと Nostr ID の追加の画面が出る）を渡す。
 // 共有シートが使えないとき、または共有ができなかったときは、リンクをコピーして、共有ボタンの下に「コピーしました」を短く出す。
-// 連絡先カード（issue #22）の「共有」は、共有シートを使わず、同じリンクをコピーするだけ。
+// 連絡先カード（issue #22）の「共有」は、共有シートを使わず、Nostr ID（npub）をコピーするだけ。
 // 共有をやめたときは、何も出さず、コピーもしない。リレーはつながない（モックだけ）。
 // 共有シートは Chromium には無いので、navigator.share を差し替えて、呼ばれた引数を記録する。
 import { expect, test } from '@playwright/test';
@@ -154,7 +154,7 @@ async function addAlice(page) {
   await expect(page.getByRole('button', { name: '連絡先から削除', exact: true })).toBeVisible();
 }
 
-test('連絡先カードの「共有」：共有シートは開かず、追加のリンクをコピーし、「コピーしました」を共有の下に短く出す（ライトとダーク）', async ({
+test('連絡先カードの「共有」：共有シートは開かず、Nostr ID（npub）をコピーし、「コピーしました」を共有の下に短く出す（ライトとダーク）', async ({
   page,
   context,
 }, testInfo) => {
@@ -167,7 +167,7 @@ test('連絡先カードの「共有」：共有シートは開かず、追加�
     await page.emulateMedia({ colorScheme: scheme });
     await share.click();
     await expect(page.getByText('コピーしました', { exact: true })).toBeVisible();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(LINK(ALICE_NPUB));
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(ALICE_NPUB);
     expect(await page.evaluate(() => window.__shares.length)).toBe(0);
     await page.screenshot({ path: testInfo.outputPath(`contact-share-copied-${scheme}.png`) });
     // 2 秒たつと、結果は消える
@@ -176,17 +176,19 @@ test('連絡先カードの「共有」：共有シートは開かず、追加�
   expect(errors).toEqual([]);
 });
 
-test('連絡先カードからコピーしたリンクは、開くと相手の追加の画面が出る', async ({ page, context }) => {
+test('連絡先カードからコピーした npub は、開くと同じ人のカードが出る', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await fakeBrowser(page, { share: 'ok', clipboard: 'real' });
   const { errors } = await start(page, context);
   await addAlice(page);
   await page.getByRole('button', { name: '共有', exact: true }).click();
   await expect(page.getByText('コピーしました', { exact: true })).toBeVisible();
-  // 受け取った人がリンクを開いたときの見立て：コピーしたリンクを開くと、相手の Nostr ID を入れた追加の画面が出る
-  const link = await page.evaluate(() => navigator.clipboard.readText());
-  await page.goto(`/${new URL(link).hash}`);
-  await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Nostr ID または公開鍵' })).toHaveValue(ALICE_NPUB);
+  // 受け取った人が、コピーした文字列を Nostr ID として使うときの見立て：同じ人のカードが開く
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toBe(ALICE_NPUB);
+  await page.goto('/#/contacts');
+  await page.goto(`/#/p/${copied}`);
+  await expect(page.getByRole('heading', { name: 'Alice Example' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

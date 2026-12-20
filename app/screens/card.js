@@ -1,15 +1,15 @@
 // 連絡先カード（1人の詳細）とマイカード（pattern.contact-card）
 // 上に並ぶアクションボタンのうち、メッセージ・Zap・ノートは見た目だけ（機能は付けない）。
-// 「共有」は追加のリンク（開くと Nostr ID の追加の画面が出る。app/add-link.js）を渡す。
-//   マイカードは、共有シートに渡す（使えないときはコピー。app/share.js）。
-//   連絡先カードは、共有シートを使わず、リンクをコピーするだけ（オーナーの依頼、issue #22）。
+// 「共有」は、マイカードと連絡先カードで違う：
+//   マイカードは、追加のリンク（開くと Nostr ID の追加の画面が出る。app/add-link.js）を共有シートに渡す（使えないときはコピー。app/share.js）。
+//   連絡先カードは、共有シートを使わず、Nostr ID（npub）の文字列をコピーするだけ（オーナーの依頼、issue #22）。
 // マイカードの「QRコード」は、Nostr ID のQRコードを開く（読むだけ）。
 // Zapボタンも、ほかのボタンと同じ色にする（黄色のトークン --zap は使わない）。
 import { el, icon } from '../dom.js';
 import { avatar, glassCapsule, glassCircle, nav } from '../components.js';
 import { cleanBody, cleanLine, displayName, httpsUrl, nip05Parts, npubOf, shortNpub } from '../format.js';
 import { addLinkFor } from '../add-link.js';
-import { copyLink, shareOrCopy } from '../share.js';
+import { copyText, shareOrCopy } from '../share.js';
 import { openAdd, openMenu, openMyQr, openProfileEdit, openRemove } from '../write-actions.js';
 
 // 共有の結果（コピーしました など）は、ラベルの下に重ねて短く出す（トーストは使わない。ガイド：platform.safari）。
@@ -35,9 +35,9 @@ async function shareMyLink(npub, noticeEl) {
   showShareNotice(noticeEl, await shareOrCopy(addLinkFor(npub)));
 }
 
-// 連絡先カードの共有。共有シートは使わず、マイカードと同じリンクをコピーするだけ（issue #22）
-async function copyContactLink(npub, noticeEl) {
-  showShareNotice(noticeEl, await copyLink(addLinkFor(npub)));
+// 連絡先カードの共有。共有シートは使わず、Nostr ID（npub）の文字列をコピーするだけ（issue #22。マイカードは追加のリンク）
+async function copyContactNpub(npub, noticeEl) {
+  showShareNotice(noticeEl, await copyText(npub));
 }
 
 // マイカードのアクション：共有（追加のリンクを渡す）と QRコード
@@ -48,12 +48,12 @@ function myActions(npub) {
   ];
 }
 
-// 連絡先カードのアクション：メッセージ・Zap・ノートは見た目だけ。共有はリンクをコピーする
+// 連絡先カードのアクション：メッセージ・Zap・ノートは見た目だけ。共有は npub をコピーする
 function contactActions(npub) {
   return [
     { label: 'メッセージ', icon: 'msg' },
     { label: 'Zap', icon: 'zap', needsLightning: true },
-    { label: SHARE_LABEL, icon: 'share', notice: true, onClick: (noticeEl) => copyContactLink(npub, noticeEl) },
+    { label: SHARE_LABEL, icon: 'share', notice: true, onClick: (noticeEl) => copyContactNpub(npub, noticeEl) },
     { label: 'ノート', icon: 'notes' },
   ];
 }
