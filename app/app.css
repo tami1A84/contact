@@ -440,14 +440,15 @@ a.cell:active { background: var(--surface-pressed); }
 .welcome__actions { display: flex; flex-direction: column; gap: var(--gap-md); width: 100%; margin-top: var(--gap-xl); }
 
 /* ── シート（<dialog>、下から出る） ── */
+/* キーボードが出たら、keyboard.js が --sheet-keyboard（下端を上げる分）と --sheet-visible（使える高さ）を入れる */
 .sheet {
   position: fixed;
-  inset: auto 0 0 0;
+  inset: auto 0 var(--sheet-keyboard, 0) 0;
   margin: 0;
   box-sizing: border-box;
   width: 100%;
   max-width: none;
-  max-height: 80dvh;
+  max-height: min(80dvh, var(--sheet-visible, 80dvh));
   overflow: auto;
   padding: var(--gap-lg) calc(var(--inset-page) + var(--safe-right)) calc(var(--gap-lg) + var(--safe-bottom)) calc(var(--inset-page) + var(--safe-left));
   border: 0;
