@@ -15,7 +15,7 @@ materials:
 
 アクションボタンは、その人に対してできることを最大4つ並べる。
 メッセージ、Zap、共有、ノートの順。Nostrの外のアプリに渡すものは、
-`nostr:` や `lightning:` のURIで開く。ノートは Post（www.npost.xyz）のその人のページを https で開く。
+`nostr:` のURIで開く。Zap はアプリの中で送る（送る画面を開く。外のウォレットには渡さない）。ノートは Post（www.npost.xyz）のその人のページを https で開く。
 
 ## Rules
 
@@ -27,8 +27,9 @@ materials:
   確認済みアドレス（あれば。`foundation.identity` に従う）。
 - 確認済みアドレスの印は、カードの上（on-media）では文字と同じ色にする。
 - アクションボタン：`--action-button` の円形のガラス。文字のラベルは出さず（マイカードも連絡先カードも。オーナーの答え、2026-12-20）、各ボタンに `aria-label` を付ける（連絡先カードは メッセージ・Zap・共有・ノート、マイカードは 共有・QRコード。foundation.controls の決まり）。
-  メッセージ（`nostr:` で開く）、Zap（lud16があるときだけ押せる。ないときは押せない見た目にし、`aria-disabled="true"`）、
+  メッセージ（`nostr:` で開く）、Zap（lud16があるときだけ押せる。ないときは押せない見た目にし、`aria-disabled="true"`。押すと送る画面を開く。送る決まりは `flow.passkey-signin`）、
   共有（npub の文字列をコピーし、ボタンの下に「コピーしました」を2秒出す。コピーできないときは「コピーできません」。共有シートは使わない）、ノート（Post のその人のページ `https://www.npost.xyz/#/person/<公開鍵の16進>` を開く。アイコンは Post のアプリアイコンの画像を円に切り抜いたもの。色は変えない）。並び順と位置は固定する。
+- Zap の送る画面：金額は 21・100・500・1000 sats から選ぶ（初めは 100）。ひとこと（任意、200字まで）。払いは、NWC があれば NWC、なければブラウザの WebLN、どちらもなければ請求書を出す（請求書はコピーして外のウォレットで払う）。送るボタンを押したときに Face ID で確認する（`flow.passkey-signin`）。送っている間は Escape で閉じない。結果は、送れた（「N sats を送りました。」）か、請求書のどちらか。
 - 連絡先に入っていない人：アクションボタンの下に主ボタン「連絡先に追加」を置く。
 - 項目カード（`--surface-on-media`、`--radius-surface`）の並び：
   Nostr ID（等幅、省略表示、タップでコピー）→ 確認済みアドレス → ライトニングアドレス → ウェブサイト →
@@ -61,7 +62,7 @@ materials:
 
     <ul class="actions">
       <li><a class="glass glass--action glass--on-media" href="nostr:{npub}" aria-label="メッセージ"><svg class="icon" aria-hidden="true"></svg></a></li>
-      <li><a class="glass glass--action glass--on-media" href="lightning:{lud16}" aria-label="Zap" aria-disabled="{noLud16}"><svg class="icon icon--zap" aria-hidden="true"></svg></a></li>
+      <li><button class="glass glass--action glass--on-media" type="button" aria-label="Zap" aria-disabled="{noLud16}"><svg class="icon" aria-hidden="true"></svg></button></li>
       <li><button class="glass glass--action glass--on-media" type="button" aria-label="共有"><svg class="icon" aria-hidden="true"></svg></button></li>
       <li><a class="glass glass--action glass--on-media" href="https://www.npost.xyz/#/person/{pubkeyHex}" aria-label="ノート"><img class="action__image" src="./icons/post-icon.png" alt="" width="60" height="60"></a></li>
     </ul>

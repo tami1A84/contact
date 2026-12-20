@@ -16,7 +16,7 @@ materials:
 取り込む **wrapモード**（`importNostrKey`）は、端末に保存した鍵情報のバックアップが
 別に必要になるので、上級者向けの選択肢として奥に置く。
 
-署名（Face IDによる確認）を求めるのは、書き込むときだけ。（「自分だけ」のリストを置くときは、それを開くときも求める。）
+署名（Face IDによる確認）を求めるのは、書き込むときだけ。（「自分だけ」のリストを置くときは、それを開くときも求める。）Zap を送るときは、送るたびに求める。
 
 ## Rules
 
@@ -33,6 +33,7 @@ materials:
 - `prfOptions.userVerification` は `'required'`。`rpId` はアプリのドメインに固定する。
 - SDKのキャッシュは有効にし、続けて行う編集では確認を1回で済ませる。
   有効期限は60秒（SDKの例と同じ）を初期値とし、ほかの値は人間に確認するまで決めない。
+- Zap を送るときは例外。送るたびに Face ID で確認するので、送る前にキャッシュを消す（`clearAllCachedKeys()`）。
 - ログアウトは `clearCurrentKeyInfo()`（登録簿は残す）。`clearStoredKeyInfo()` と
   `setStorageOptions({ enabled: false })` は、ログアウトの操作に使わない。
 - wrapモードで取り込んだ場合は、取り込みの直後に `backupKeyInfo()` の内容を
