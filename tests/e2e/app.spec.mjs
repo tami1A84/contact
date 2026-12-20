@@ -138,12 +138,14 @@ test('連絡先カード：アクションは4つ、色はそろえる（Zapだ�
   expect(errors).toEqual([]);
 });
 
-test('アクションボタンには機能がない：押しても画面も移動も開かない', async ({ page }) => {
+// 共有はリンクをコピーする（share.spec.mjs で確かめる）。ここでは、ほかの3つに機能がないことだけを確かめる
+const VISUAL_ONLY_ACTION_LABELS = ['メッセージ', 'Zap', 'ノート'];
+test('メッセージ・Zap・ノートには機能がない：押しても画面も移動も開かない', async ({ page }) => {
   await open(page, `#/p/${npubFromHex(ALICE.pubkey)}`);
   let popups = 0;
   page.on('popup', () => (popups += 1));
   const before = page.url();
-  for (const label of ACTION_LABELS) {
+  for (const label of VISUAL_ONLY_ACTION_LABELS) {
     await page.getByRole('button', { name: label, exact: true }).click();
   }
   await expect(page).toHaveURL(before);
