@@ -77,3 +77,20 @@ export async function relaysFor(pubkey, options = {}) {
     write: list?.write.length ? list.write : [fallback],
   };
 }
+
+// ご自身の書き込み先：ご自身の書き込み用リレー（kind:10002 の write）と、yabu.me。インデクサーは含めない（オーナーの指定）。
+// yabu.me は、ご自身の一覧に入っていなくても送る（オーナーの指示、2026-12-19 20:43）。
+export function writeUrls(route) {
+  const indexer = normalizeRelayUrl(INDEXER_RELAY);
+  const urls = [...(route?.write ?? []), FALLBACK_RELAY].map(normalizeRelayUrl).filter((url) => url && url !== indexer);
+  return [...new Set(urls)];
+}
+
+// ご自身の一覧（0・3・30000・5、マイカードの最新を含む）を読む先：読み先と、書き先（writeUrls）。インデクサーは含めない。
+// 書いたものは書き先にだけ届くので、書き先（yabu.me を含む）からも読む。読みだけに無いと、yabu.me に届いた連絡先を
+// ご自身のリレーが受け付けなかったとき、読み直しても出ない（issue #24）。
+export function ownReadUrls(route) {
+  const indexer = normalizeRelayUrl(INDEXER_RELAY);
+  const urls = [...(route?.read ?? []), ...writeUrls(route)].map(normalizeRelayUrl).filter((url) => url && url !== indexer);
+  return [...new Set(urls)];
+}

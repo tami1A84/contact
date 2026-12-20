@@ -6,7 +6,7 @@ import { isHex64, isValidEvent, newest } from './events.js';
 import { LIST_KIND } from './read-model.js';
 import { CONTACTS_KIND, planFollowWrite, planListDelete, planListWrite } from './list-write.js';
 import { PROFILE_KIND, planProfileWrite } from './profile-write.js';
-import { FALLBACK_RELAY, INDEXER_RELAY, normalizeRelayUrl } from './relay-list.js';
+import { ownReadUrls, writeUrls } from './relay-list.js';
 
 // 画面に出す理由（オーナーの指定：インデクサーには書かない。読むときは、相手の一覧に従う）
 export const TEXT = Object.freeze({
@@ -37,21 +37,8 @@ export function reasonText(result) {
   return TEXT[result?.reason] ?? TEXT.failed;
 }
 
-// 書き込みと読みに使うリレー：ご自身の書き込み用リレー（kind:10002 の write）と、yabu.me。
-// インデクサーは含めない（オーナーの指定）。yabu.me は、ご自身の一覧に入っていなくても送る（オーナーの指示、2026-12-19 20:43）。
-export function writeUrls(route) {
-  const indexer = normalizeRelayUrl(INDEXER_RELAY);
-  const urls = [...(route?.write ?? []), FALLBACK_RELAY].map(normalizeRelayUrl).filter((url) => url && url !== indexer);
-  return [...new Set(urls)];
-}
-
-// マイカード（kind:0）の最新を探す先：読み先と書き先（読み込み account.js と同じ）。インデクサーは含めない。
-// 書き先にだけ無い最新を見落として、ほかの項目を消さないため（2026-12-19、ご自身の一覧を読み先と書き先の両方から読む）
-export function profileReadUrls(route) {
-  const indexer = normalizeRelayUrl(INDEXER_RELAY);
-  const urls = [...(route?.read ?? []), ...writeUrls(route)].map(normalizeRelayUrl).filter((url) => url && url !== indexer);
-  return [...new Set(urls)];
-}
+// 書き込みと読みに使うリレーの決め方は relay-list.js にある（writeUrls・ownReadUrls）。ここからも出す（テストと呼び出し元のため）。
+export { writeUrls };
 
 const fail = (reason, extra = {}) => ({ ok: false, reason, ...extra });
 const isCancel = (error) => error?.name === 'NotAllowedError' || error?.name === 'AbortError';
@@ -106,7 +93,7 @@ async function apply(request, deps) {
 
   const route = await deps.route(author);
   const urls = writeUrls(route);
-  const readUrls = type === 'profile' ? profileReadUrls(route) : urls;
+  const readUrls = type === 'profile' ? ownReadUrls(route) : urls;
   const { events, reached } = await deps.query(readUrls, [filterFor(type, author, change.d)]);
   if (reached === 0) return fail('no-read');
 

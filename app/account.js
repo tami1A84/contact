@@ -1,7 +1,7 @@
 // 自分の情報を、リレーから読んで一つにまとめる。読むだけで、書き込みはしない。
 // 読んだものは、端末に保存したもの（cache.js）と合わせてから画面の形にする。保存したものは、画面を先に出すためだけに使う。
 import { isHex64, latestBy, newest } from './events.js';
-import { relaysFor } from './relay-list.js';
+import { ownReadUrls, relaysFor } from './relay-list.js';
 import { queryRelays } from './relay.js';
 import { DELETION_KIND, LIST_KIND, parseContactList, parseLists, parseProfile } from './read-model.js';
 
@@ -86,8 +86,8 @@ export function mergeAccountEvents(pubkey, cached, fresh) {
 export async function loadAccount(pubkey, { relays = relaysFor, query = queryRelays, timeoutMs, cached = null } = {}) {
   if (!isHex64(pubkey)) return { ok: false };
   const route = await relays(pubkey);
-  // 自分の情報（0・3・30000、消した依頼の kind:5）は、読み先と書き先の両方から読む。書いたものは書き先にだけ届くため（2026-12-19）
-  const ownRelays = [...new Set([...route.read, ...route.write])];
+  // 自分の情報（0・3・30000、消した依頼の kind:5）は、読み先と書き先の両方から読む。書き先には yabu.me も入る（書いたものは書き先にだけ届くため。issue #24）
+  const ownRelays = ownReadUrls(route);
   const own = await query(
     ownRelays,
     [

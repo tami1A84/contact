@@ -10,6 +10,7 @@ import {
   isValidRelayListEvent,
   latestRelayList,
   normalizeRelayUrl,
+  ownReadUrls,
   parseRelayTags,
   relaysFor,
 } from '../../app/relay-list.js';
@@ -191,6 +192,16 @@ test('fetchRelayList: wss:// 以外と、公開鍵の形が違うときは接続
   assert.equal(await fetchRelayList(AUTHOR, { relay: 'ws://relay.example.com', WebSocketImpl: FakeSocket }), null);
   assert.equal(await fetchRelayList('not-a-pubkey', { WebSocketImpl: FakeSocket }), null);
   assert.equal(FakeSocket.last, null);
+});
+
+test('ownReadUrls: 読み先と書き先（yabu.me を含む）。インデクサーは入れず、同じ先は一度だけ（issue #24）', () => {
+  assert.deepEqual(ownReadUrls({ read: ['wss://r.example.test', 'wss://w.example.test/'], write: ['wss://w.example.test/'] }), [
+    'wss://r.example.test/',
+    'wss://w.example.test/',
+    'wss://yabu.me/',
+  ]);
+  assert.deepEqual(ownReadUrls({ read: [INDEXER_RELAY], write: [] }), ['wss://yabu.me/']);
+  assert.deepEqual(ownReadUrls(undefined), ['wss://yabu.me/']);
 });
 
 test('relaysFor: 一覧が取れなければ FALLBACK_RELAY を読みにも書きにも使う', async () => {
