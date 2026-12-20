@@ -164,6 +164,9 @@ h1, h2, p { margin: 0; }
   padding: calc(var(--nav-height) + var(--gap-md)) calc(var(--inset-page) + var(--safe-right)) calc(var(--gap-xl) + var(--safe-bottom)) calc(var(--inset-page) + var(--safe-left));
 }
 
+/* リスト画面だけ：上部の行と「すべての連絡先」の行の間を --gap-lg にする（鍵とセキュリティは --gap-md のまま） */
+.page-lists { padding-top: calc(var(--nav-height) + var(--gap-lg)); }
+
 /* ── リスト画面：面の上に行を置く ── */
 .cell {
   display: flex;
