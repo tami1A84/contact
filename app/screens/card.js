@@ -1,11 +1,12 @@
 // 連絡先カード（1人の詳細）とマイカード（pattern.contact-card）
 // 上に並ぶアクションボタンは見た目だけ。メッセージ・Zap・共有・ノートには機能を付けない。
-// ただし、マイカードの「共有」は Nostr ID を共有シートに渡す（使えないときはコピー。app/share.js）。
+// ただし、マイカードの「共有」は追加のリンク（開くと Nostr ID の追加の画面が出る）を共有シートに渡す（使えないときはコピー。app/share.js、app/add-link.js）。
 // マイカードの「QRコード」は、Nostr ID のQRコードを開く（読むだけ）。
 // Zapボタンも、ほかのボタンと同じ色にする（黄色のトークン --zap は使わない）。
 import { el, icon } from '../dom.js';
 import { avatar, glassCapsule, glassCircle, nav } from '../components.js';
 import { cleanBody, cleanLine, displayName, httpsUrl, nip05Parts, npubOf, shortNpub } from '../format.js';
+import { addLinkFor } from '../add-link.js';
 import { shareOrCopy } from '../share.js';
 import { openAdd, openMenu, openMyQr, openProfileEdit, openRemove } from '../write-actions.js';
 
@@ -23,9 +24,9 @@ const SHARE_NOTICE = { copied: 'コピーしました', failed: 'コピーでき
 const NOTICE_MS = 2000;
 let noticeTimer = 0;
 
-// 共有シートを開いたとき（shared）と、共有をやめたとき（cancelled）は、何も出さない
-async function shareMyId(npub, noticeEl) {
-  const notice = SHARE_NOTICE[await shareOrCopy(npub)];
+// 共有シートを開いたとき（shared）と、共有をやめたとき（cancelled）は、何も出さない。リンクは Nostr ID から作る（書き込みはしない）
+async function shareMyLink(npub, noticeEl) {
+  const notice = SHARE_NOTICE[await shareOrCopy(addLinkFor(npub))];
   if (!notice) return;
   window.clearTimeout(noticeTimer);
   noticeEl.textContent = notice;
@@ -34,10 +35,10 @@ async function shareMyId(npub, noticeEl) {
   }, NOTICE_MS);
 }
 
-// マイカードのアクション：共有（Nostr ID を渡す）と QRコード
+// マイカードのアクション：共有（追加のリンクを渡す）と QRコード
 function myActions(npub) {
   return [
-    { label: SHARE_LABEL, icon: 'share', notice: true, onClick: (noticeEl) => shareMyId(npub, noticeEl) },
+    { label: SHARE_LABEL, icon: 'share', notice: true, onClick: (noticeEl) => shareMyLink(npub, noticeEl) },
     { label: 'QRコード', icon: 'qr', onClick: () => openMyQr() },
   ];
 }

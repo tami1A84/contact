@@ -93,14 +93,18 @@ function scanPanel(scan) {
 }
 
 // 連絡先に追加。カードから開いたときは相手の名前を出す。dock から開いたときは、Nostr ID を入れる欄（カメラで読むボタンつき）を出す
-function addSheet({ profile, name, pending, notice: message, scan }) {
+function addSheet({ profile, name, pending, notice: message, scan, fromLink }) {
   const busy = Boolean(pending);
   const scanning = scan === 'starting' || scan === 'scanning';
   return sheetOf(
     title('連絡先に追加'),
     profile
       ? para(`${name} を連絡先に追加します。`)
-      : para('Nostr ID（npub1…）か、公開鍵（64文字の16進数）を入れてください。'),
+      : para(
+          fromLink
+            ? 'リンクから開いた人を連絡先に追加します。「追加」を押すまで、何も書きません。'
+            : 'Nostr ID（npub1…）か、公開鍵（64文字の16進数）を入れてください。',
+        ),
     profile ? null : idField({ busy, scanning }),
     scanning ? scanPanel(scan) : null,
     notice(SCAN_NOTICE[scan]),
@@ -312,7 +316,7 @@ function profileSheet({ pending, notice: message }) {
 
 // 開いているシートの配列（0か1つ）。main.js が、画面の後ろに足す
 export function writeSheets(state) {
-  const { sheet: open, pubkey, listId, pending, notice: message, shrink, scan } = state.write;
+  const { sheet: open, pubkey, listId, pending, notice: message, shrink, scan, fromLink } = state.write;
   if (!open || !state.me) return [];
   const profile = pubkey ? (knownPeople(state).get(pubkey) ?? { pubkey }) : null;
   const ctx = {
@@ -325,6 +329,7 @@ export function writeSheets(state) {
     notice: message,
     shrink,
     scan,
+    fromLink,
   };
   switch (open) {
     case 'add':

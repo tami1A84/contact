@@ -1,5 +1,5 @@
-// マイカードの「共有」（issue #18）：iPhone の共有シート（navigator.share）に Nostr ID を渡す。
-// 共有シートが使えないとき、または共有ができなかったときは、Nostr ID をコピーして、共有ボタンの下に「コピーしました」を短く出す。
+// マイカードの「共有」（issue #18）：iPhone の共有シート（navigator.share）に、追加のリンク（開くと Nostr ID の追加の画面が出る）を渡す。
+// 共有シートが使えないとき、または共有ができなかったときは、リンクをコピーして、共有ボタンの下に「コピーしました」を短く出す。
 // 共有をやめたときは、何も出さず、コピーもしない。リレーはつながない（モックだけ）。
 // 共有シートは Chromium には無いので、navigator.share を差し替えて、呼ばれた引数を記録する。
 import { expect, test } from '@playwright/test';
@@ -9,6 +9,8 @@ import { statefulRelay, stubRelays } from '../support/relay-mock.mjs';
 
 const INDEXER = 'directory.yabu.me';
 const FALLBACK = 'yabu.me';
+// 本番のドメインの、追加のリンク（app/add-link.js と同じ形）
+const LINK = (npub) => `https://www.ncontacts.xyz/#/add/${npub}`;
 
 async function start(page, context) {
   const yabu = statefulRelay();
@@ -52,7 +54,7 @@ async function fakeBrowser(page, { share, clipboard }) {
   );
 }
 
-test('共有シートが使えないときは、Nostr ID をコピーし、「コピーしました」を共有の下に短く出す（ライトとダーク）', async ({
+test('共有シートが使えないときは、リンクをコピーし、「コピーしました」を共有の下に短く出す（ライトとダーク）', async ({
   page,
   context,
 }, testInfo) => {
@@ -67,7 +69,7 @@ test('共有シートが使えないときは、Nostr ID をコピーし、「�
     const qrBefore = await qr.boundingBox();
     await page.getByRole('button', { name: '共有', exact: true }).click();
     await expect(page.getByText('コピーしました', { exact: true })).toBeVisible();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(npub);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(LINK(npub));
     // 結果を出しても、並びは動かない（QRコードの位置は変わらない）
     expect((await qr.boundingBox()).x).toBeCloseTo(qrBefore.x, 1);
     await page.screenshot({ path: testInfo.outputPath(`my-share-copied-${scheme}.png`) });
@@ -77,18 +79,22 @@ test('共有シートが使えないときは、Nostr ID をコピーし、「�
   expect(errors).toEqual([]);
 });
 
-test('共有シートが使えるときは、Nostr ID（npub）を共有シートに渡す。コピーはしない', async ({ page, context }, testInfo) => {
+test('共有シートが使えるときは、追加のリンクを url として共有シートに渡す。コピーはしない', async ({ page, context }, testInfo) => {
   await fakeBrowser(page, { share: 'ok', clipboard: 'ok' });
   const { errors, me } = await start(page, context);
   const npub = npubFromHex(me.pubkey);
   await page.goto('/#/me');
   await page.getByRole('button', { name: '共有', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__shares.length)).toBe(1);
-  expect(await page.evaluate(() => window.__shares[0])).toEqual({ text: npub });
+  expect(await page.evaluate(() => window.__shares[0])).toEqual({ url: LINK(npub) });
   expect(await page.evaluate(() => window.__copies)).toBe(0);
   await expect(page.getByText('コピーしました', { exact: true })).toHaveCount(0);
   await expect(page.getByText('共有', { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('my-share-requested.png') });
+  // 受け取った人がリンクを開いたときの見立て：同じ場所（#/add/…）を開くと、Nostr ID を入れた追加の画面が出る
+  const { url } = await page.evaluate(() => window.__shares[0]);
+  await page.goto(`/${new URL(url).hash}`);
+  await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Nostr ID または公開鍵' })).toHaveValue(npub);
   expect(errors).toEqual([]);
 });
 
@@ -106,14 +112,14 @@ test('共有シートをやめたときは、何も出さず、コピーもし�
   expect(errors).toEqual([]);
 });
 
-test('共有が許可されないときは、コピーに回し、「コピーしました」を出す', async ({ page, context }) => {
+test('共有が許可されないときは、リンクをコピーに回し、「コピーしました」を出す', async ({ page, context }) => {
   await fakeBrowser(page, { share: 'denied', clipboard: 'ok' });
   const { errors, me } = await start(page, context);
   const npub = npubFromHex(me.pubkey);
   await page.goto('/#/me');
   await page.getByRole('button', { name: '共有', exact: true }).click();
   await expect(page.getByText('コピーしました', { exact: true })).toBeVisible();
-  expect(await page.evaluate(() => window.__copied)).toBe(npub);
+  expect(await page.evaluate(() => window.__copied)).toBe(LINK(npub));
   expect(errors).toEqual([]);
 });
 
