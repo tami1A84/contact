@@ -20,7 +20,7 @@ import { startScan, stopScan } from './qr-scan.js';
 
 const PUBLIC_NOTICE_KEY = 'contacts.public-notice-shown';
 // scan は、カメラで読むときの状態（null、starting、scanning、denied、unavailable、failed）。カメラは qr-scan.js が持つ
-const CLOSED = Object.freeze({ sheet: null, pubkey: null, listId: null, notice: '', shrink: null, scan: null });
+const CLOSED = Object.freeze({ sheet: null, pubkey: null, listId: null, notice: '', shrink: null, scan: null, fromLink: false });
 const TEXT = Object.freeze({
   badPerson: 'Nostr ID（npub1…）か、公開鍵（64文字の16進数）を入れてください',
   needName: 'リストの名前を入れてください',
@@ -73,6 +73,12 @@ export function openAdd(pubkey = null) {
   draft = '';
   retry = null;
   patchWrite({ ...CLOSED, sheet: 'add', pubkey });
+}
+// 追加のリンク（#/add/…）から開く。Nostr ID を入れた追加の画面。書き込みは、「追加」を押したときだけ
+export function openAddFromLink(text) {
+  draft = String(text ?? '');
+  retry = null;
+  patchWrite({ ...CLOSED, sheet: 'add', pubkey: null, fromLink: true });
 }
 export function openMenu(pubkey) {
   retry = null;
@@ -464,7 +470,8 @@ function withProfile(me, change) {
   return next;
 }
 
-// 画面を離れたら、開いているシートを閉じる（左スワイプで戻ったときに、前の画面のシートが残らないように）
-window.addEventListener('hashchange', () => {
+// 画面を離れたら、開いているシートを閉じる（左スワイプで戻ったときに、前の画面のシートが残らないように）。
+// main.js の hashchange から呼ぶ。アプリが自分で置き換えたとき（ログインのあと、追加のリンクを開いたあと）は呼ばない
+export function closeSheetOnLeave() {
   if (writeNow().sheet !== null) closeWrite();
-});
+}

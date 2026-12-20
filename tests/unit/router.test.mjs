@@ -17,3 +17,9 @@ test('向きは、画面の深さで決まる', () => {
   assert.equal(directionBetween(parseRoute('#/lists'), parseRoute('#/contacts')), 'forward');
   assert.equal(directionBetween(parseRoute('#/me'), parseRoute('#/contacts')), 'back');
 });
+
+test('追加のリンク（#/add/<Nostr ID>）は、追加の画面を開く経路として読む', () => {
+  assert.deepEqual(parseRoute('#/add/npub1example'), { name: 'add', npub: 'npub1example' });
+  assert.deepEqual(parseRoute('#/add'), { name: 'notFound' });
+  assert.deepEqual(parseRoute('#/add/npub1example/extra'), { name: 'notFound' });
+});

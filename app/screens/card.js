@@ -1,10 +1,13 @@
 // 連絡先カード（1人の詳細）とマイカード（pattern.contact-card）
 // 上に並ぶアクションボタンは見た目だけ。メッセージ・Zap・共有・ノートには機能を付けない。
-// ただし、マイカードの「QRコード」は、Nostr ID のQRコードを開く（読むだけ）。
+// ただし、マイカードの「共有」は追加のリンク（開くと Nostr ID の追加の画面が出る）を共有シートに渡す（使えないときはコピー。app/share.js、app/add-link.js）。
+// マイカードの「QRコード」は、Nostr ID のQRコードを開く（読むだけ）。
 // Zapボタンも、ほかのボタンと同じ色にする（黄色のトークン --zap は使わない）。
 import { el, icon } from '../dom.js';
 import { avatar, glassCapsule, glassCircle, nav } from '../components.js';
 import { cleanBody, cleanLine, displayName, httpsUrl, nip05Parts, npubOf, shortNpub } from '../format.js';
+import { addLinkFor } from '../add-link.js';
+import { shareOrCopy } from '../share.js';
 import { openAdd, openMenu, openMyQr, openProfileEdit, openRemove } from '../write-actions.js';
 
 const CONTACT_ACTIONS = [
@@ -13,12 +16,36 @@ const CONTACT_ACTIONS = [
   { label: '共有', icon: 'share' },
   { label: 'ノート', icon: 'notes' },
 ];
-const MY_ACTIONS = [
-  { label: '共有', icon: 'share' },
-  { label: 'QRコード', icon: 'qr', onClick: openMyQr },
-];
 
-function actionItem({ label, icon: name, disabled, onClick }) {
+// マイカードの「共有」の結果（コピーしました など）は、ラベルの下に重ねて短く出す（トーストは使わない。ガイド：platform.safari）。
+// 並びを動かさないよう、ラベルの幅は変えない（app.css の .action__notice）
+const SHARE_LABEL = '共有';
+const SHARE_NOTICE = { copied: 'コピーしました', failed: 'コピーできません' };
+const NOTICE_MS = 2000;
+let noticeTimer = 0;
+
+// 共有シートを開いたとき（shared）と、共有をやめたとき（cancelled）は、何も出さない。リンクは Nostr ID から作る（書き込みはしない）
+async function shareMyLink(npub, noticeEl) {
+  const notice = SHARE_NOTICE[await shareOrCopy(addLinkFor(npub))];
+  if (!notice) return;
+  window.clearTimeout(noticeTimer);
+  noticeEl.textContent = notice;
+  noticeTimer = window.setTimeout(() => {
+    noticeEl.textContent = '';
+  }, NOTICE_MS);
+}
+
+// マイカードのアクション：共有（追加のリンクを渡す）と QRコード
+function myActions(npub) {
+  return [
+    { label: SHARE_LABEL, icon: 'share', notice: true, onClick: (noticeEl) => shareMyLink(npub, noticeEl) },
+    { label: 'QRコード', icon: 'qr', onClick: () => openMyQr() },
+  ];
+}
+
+// notice のあるアクションには、結果を出す場所を作り、onClick に渡す
+function actionItem({ label, icon: name, disabled, onClick, notice }) {
+  const noticeEl = notice ? el('span', { class: 'action__notice', role: 'status' }) : null;
   return el(
     'li',
     { class: 'action' },
@@ -29,11 +56,12 @@ function actionItem({ label, icon: name, disabled, onClick }) {
         type: 'button',
         'aria-label': label,
         'aria-disabled': disabled === undefined ? undefined : String(disabled),
-        onclick: onClick,
+        onclick: onClick ? () => onClick(noticeEl) : undefined,
       },
       icon(name),
     ),
     el('span', { class: 'action__label', text: label }),
+    noticeEl,
   );
 }
 
@@ -151,7 +179,7 @@ export function cardScreen(state, { profile, isMe, backHref }) {
   const picture = httpsUrl(profile.picture);
   const lightning = cleanLine(profile.lud16, 254);
   // Zap は lud16 があるときだけ押せる（ガイド）。ないときは aria-disabled="true"
-  const actions = (isMe ? MY_ACTIONS : CONTACT_ACTIONS).map((action) => ({
+  const actions = (isMe ? myActions(npub) : CONTACT_ACTIONS).map((action) => ({
     ...action,
     disabled: action.needsLightning ? !lightning : undefined,
   }));

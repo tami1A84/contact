@@ -1,7 +1,7 @@
 // 起動と画面の切り替え。ハッシュが変わるたびに画面を組み直し、進む・戻るの向きで遷移を変える。
 import { getState, knownPeople, setState, subscribe } from './store.js';
 import { parseRoute } from './router.js';
-import { settle, startHistory } from './history.js';
+import { replaceHash, settle, startHistory } from './history.js';
 import { hexFromNpub } from './bech32.js';
 import { checkSupport, rememberedMe } from './signin.js';
 import { showCachedAccount, syncAccount } from './sync.js';
@@ -12,6 +12,8 @@ import { cardScreen } from './screens/card.js';
 import { notFoundScreen } from './screens/notfound.js';
 import { keysScreen } from './screens/keys.js';
 import { writeSheets } from './screens/write-sheets.js';
+import { closeSheetOnLeave, openAddFromLink } from './write-actions.js';
+import { rememberPendingAdd, takePendingAdd } from './add-link.js';
 
 const app = document.getElementById('app');
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -55,6 +57,9 @@ function build(route, state) {
       return state.me ? cardScreen(state, { profile: state.me, isMe: true, backHref: '#/contacts' }) : welcomeScreen(state);
     case 'keys':
       return keysScreen(state);
+    case 'add':
+      // 追加のリンクは、開いたときに追加の画面を出して #/contacts に置き換える（applyAddLink）。ここに来るのは、その途中だけ
+      return contactsScreen(state);
     case 'card':
       return buildCard(route, state);
     default:
@@ -107,6 +112,21 @@ function render(direction, { animate }) {
   }
 }
 
+// 追加のリンク（#/add/<Nostr ID>）。Nostr ID を覚えてから、ハッシュを #/contacts に置き換える（そこで組み直す）。
+// 鍵があれば、覚えたものを一度だけ開く（Nostr ID を入れた追加の画面。書き込みは、「追加」を押したときだけ）。
+// 置き換えのあとの hashchange では、開いているシートは閉じない（replaced）。だから、ここで開いても残る。
+// 鍵がなければ、覚えておき、鍵ができたとき（subscribe の中で）開く。覚えたものは、同じタブの中だけ（add-link.js）。
+function applyAddLink() {
+  const route = parseRoute(location.hash);
+  if (route.name === 'add') {
+    rememberPendingAdd(route.npub);
+    replaceHash('#/contacts', 'none');
+  }
+  if (!getState().me) return;
+  const npub = takePendingAdd();
+  if (npub) openAddFromLink(npub);
+}
+
 // 残っている鍵があれば、初回の画面は出さずに一覧へ（Face IDは求めない）
 const remembered = rememberedMe();
 if (remembered) setState({ me: remembered });
@@ -114,11 +134,16 @@ if (remembered) setState({ me: remembered });
 window.addEventListener('hashchange', () => {
   // 向きは、履歴の順番で決める。戻る操作は、画面の深さに関係なく戻る向きに動く。
   // ブラウザの戻る（左スワイプ）は、ブラウザの動きに任せ、ここでその場で組み直す
-  const { direction, animate } = settle();
+  const { direction, animate, replaced } = settle();
+  // 画面を離れたときは、開いているシートを閉じる（アプリ自身の置き換えでは閉じない）
+  if (!replaced) closeSheetOnLeave();
+  applyAddLink();
   render(direction, { animate });
 });
 
 subscribe(() => {
+  // 鍵ができたとき（ログインのあと）、待っている追加のリンクがあれば、その追加の画面を開く
+  applyAddLink();
   render('none', { animate: false });
 });
 
@@ -130,6 +155,7 @@ startHistory();
 // 鍵が残っている人は、保存しておいた連絡先をまず出す（ローカルファースト。保存の読み出しは短い時間までしか待たない）
 if (remembered) await showCachedAccount(remembered.pubkey);
 render('init', { animate: false });
+applyAddLink();
 checkSupport();
 // 鍵が残っている人は、リレーから自分の情報を読み直す（保存も新しくする）
 if (getState().me) syncAccount();

@@ -21,6 +21,7 @@ export function startHistory() {
 
 // hashchange のたびに呼ぶ。新しい項目には印を付け、画面の向き（'back' | 'forward' | 'none'）と、
 // 画面の切り替えに動きを重ねるか（animate）を返す。ブラウザの戻る（左スワイプを含む）は、ブラウザが動きを描くので重ねない。
+// replaced は、アプリ自身の置き換え（replaceHash）による移動かどうか。ブラウザの戻る・進む、リンクでは false。
 export function settle() {
   const ours = turning; // 戻るボタンで動かしたときだけ true
   turning = false;
@@ -32,19 +33,19 @@ export function settle() {
     replacing = null;
     index = i;
     history.replaceState({ i, from }, '');
-    return { direction, animate: true };
+    return { direction, animate: true, replaced: true };
   }
   const state = history.state;
   if (typeof state?.i === 'number') {
     // 履歴を戻った・進んだ。印はそのまま
     const direction = state.i < index ? 'back' : state.i > index ? 'forward' : 'none';
     index = state.i;
-    return { direction, animate: ours };
+    return { direction, animate: ours, replaced: false };
   }
   // リンクや location.hash で新しく作られた項目。来た元の場所を覚える
   index += 1;
   history.replaceState({ i: index, from: left || null }, '');
-  return { direction: 'forward', animate: true };
+  return { direction: 'forward', animate: true, replaced: false };
 }
 
 // 戻るボタン。一つ前が今より浅い画面なら、その履歴を戻る。そうでなければ、親の画面に置き換える
