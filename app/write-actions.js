@@ -18,7 +18,7 @@ import { cleanLine } from './format.js';
 import { personKeyFrom } from './person-key.js';
 import { startScan, stopScan } from './qr-scan.js';
 import { SATS_PRESETS, MAX_COMMENT_CHARS, choosePaymentPath, sendZap, zapFailureText } from './zap.js';
-import { payInvoiceWithNwc } from './nwc.js';
+import { checkWalletConnection, parseNwcUri, payInvoiceWithNwc } from './nwc.js';
 import { payWithWebln, weblnAvailable } from './webln.js';
 import { forgetNwcUri, loadNwcUri, saveNwcUri } from './nwc-store.js';
 import { copyText } from './share.js';
@@ -38,10 +38,11 @@ const TEXT = Object.freeze({
   noLightning: 'この人は、ライトニングアドレスを載せていないので、Zap できません',
   copied: 'コピーしました。外のウォレットに貼り付けて、払ってください',
   copyFailed: 'コピーできませんでした。請求書を長押しして、コピーしてください',
-  nwcEmpty: 'ウォレットの接続情報を入れてください',
   nwcBad: '接続情報の形が違います。ウォレットの「接続」の文字列（nostr+walletconnect:// で始まるもの）を、そのまま入れてください',
+  nwcNoReply: 'ウォレットから返事がありませんでした。接続情報を確かめて、もう一度保存してください',
+  nwcRefused: 'ウォレットが接続を断りました。接続情報を確かめて、もう一度保存してください',
+  nwcUnreachable: 'ウォレットのリレーに届きませんでした。通信を確かめて、もう一度保存してください',
   nwcSaveFailed: 'この端末に保存できませんでした。保存の空きを作ってから、もう一度お試しください',
-  nwcSaved: 'ウォレットをこの端末に接続しました。接続情報は、リレーにもマイカードにも出しません',
   nwcForgotten: 'この端末からウォレットの接続を外しました',
 });
 
@@ -57,6 +58,8 @@ let zapComment = '';
 let nwcDraft = '';
 // 送りの番号。閉じたり、新しく送ったりしたら進め、古い送りの結果は画面に出さない
 let zapRun = 0;
+// ウォレットの確かめの番号。閉じたり、開き直したりしたら進め、古い確かめの結果は保存しない
+let walletRun = 0;
 
 export const draftText = () => draft;
 export function setDraft(text) {
@@ -139,6 +142,7 @@ export function closeWrite() {
   zapComment = '';
   nwcDraft = '';
   zapRun += 1;
+  walletRun += 1;
   stopScan();
   const current = writeNow();
   if (current.sheet === null && current.shrink === null && current.notice === '' && current.scan === null) return;
@@ -226,7 +230,7 @@ function liveDeps(unlocked) {
 
 // 1件の書き込みを始める。apply で画面に先に反映し、失敗・変わらないときは undo で戻す。
 // 人数が大きく減るときは、書かずに人数を出して確認する（retry で送り直す）。
-function commit({ pending, request, label, apply, undo, noChange, onSaved }) {
+function commit({ pending, request, label, apply, undo, noChange, onSaved, onUnchanged = null }) {
   const me = getState().me?.pubkey ?? '';
 
   const settle = (result) => {
@@ -237,7 +241,9 @@ function commit({ pending, request, label, apply, undo, noChange, onSaved }) {
     }
     undo();
     if (result.ok) {
-      patchWrite({ notice: noChange });
+      // 変えたところがなかった（ほかの端末と同じ値だった）。onUnchanged があれば、その後の手順に進む。なければ、変えたところがない、と知らせる
+      if (onUnchanged) onUnchanged();
+      else patchWrite({ notice: noChange });
       return;
     }
     if (result.reason === 'shrinks') {
@@ -451,19 +457,29 @@ export function openProfileEdit() {
   profileDraft = { ...profileStart };
   retry = null;
   nwcDraft = '';
+  walletRun += 1;
   patchWrite({ ...CLOSED, sheet: 'profile' });
 }
 
-// 保存：開いたときと違う項目だけを送る。知らない項目（写真・確認済みアドレスなど）は、書き込みの中でそのまま残る
+// 保存（マイカードの編集のシートの、ひとつだけの保存）。開いたときと違う項目だけを送る。知らない項目（写真・確認済みアドレスなど）は、書き込みの中でそのまま残る。
+// ウォレットの接続情報が入っていれば、保存のときにウォレットに問い合わせ、返事があったときだけこの端末に保存して閉じる。
+// マイカードの変更は、ウォレットの結果に関係なく残る
 export function submitProfile() {
   const { me } = getState();
   if (!me) return;
+  const wallet = nwcDraft.trim();
+  // 形が違う接続情報は、何も送らずに直してもらう（マイカードの変更も送らない）
+  if (wallet !== '' && !parseNwcUri(wallet)) {
+    patchWrite({ nwcNotice: TEXT.nwcBad });
+    return;
+  }
   const change = {};
   for (const key of PROFILE_FIELDS) {
     if (profileDraft[key] !== profileStart[key]) change[key] = profileDraft[key];
   }
   if (Object.keys(change).length === 0) {
-    patchWrite({ notice: reasonText({ reason: 'nothing-to-change' }) });
+    if (wallet === '') patchWrite({ notice: reasonText({ reason: 'nothing-to-change' }) });
+    else checkWallet(me.pubkey, wallet);
     return;
   }
   const before = me;
@@ -474,11 +490,69 @@ export function submitProfile() {
     apply: () => setState({ me: withProfile(getState().me, change) }),
     undo: () => setState({ me: before }),
     noChange: reasonText({ reason: 'nothing-to-change' }),
-    onSaved: () => {
-      closeWrite();
-      syncAccount();
+    onSaved: () => afterProfileSaved(me.pubkey),
+    onUnchanged: () => {
+      if (nwcDraft.trim() === '') patchWrite({ notice: reasonText({ reason: 'nothing-to-change' }) });
+      else afterProfileSaved(me.pubkey);
     },
   });
+}
+
+// マイカードが保存できたあと。ウォレットの入力がなければ閉じる。あれば、ウォレットを確かめるまで、シートは開いたままにする
+function afterProfileSaved(pubkey) {
+  const wallet = nwcDraft.trim();
+  if (wallet === '') {
+    closeWrite();
+    syncAccount();
+    return;
+  }
+  // 保存できた項目は、もう送らない（次の保存は、ウォレットだけを確かめる）
+  profileStart = { ...profileDraft };
+  syncAccount();
+  checkWallet(pubkey, wallet);
+}
+
+// ウォレットに問い合わせる（get_info）。返事があったときだけ、この端末に保存して閉じる。返事がなければ保存せず、入れた文字は残す
+function checkWallet(pubkey, uri) {
+  const run = walletRun;
+  patchWrite({ pending: { kind: 'wallet', run }, nwcNotice: '' });
+  checkWalletConnection({ uri }).then(
+    () => finishWalletCheck(run, pubkey, uri, null),
+    (error) => finishWalletCheck(run, pubkey, uri, error),
+  );
+}
+
+function finishWalletCheck(run, pubkey, uri, error) {
+  // 送信中の印は、確かめた本人が外す（閉じたあとでも外れるように、先に外す）
+  const busy = writeNow().pending;
+  if (busy?.kind === 'wallet' && busy.run === run) patchWrite({ pending: null });
+  // 確かめている間に閉じた（または開き直した）ときは、保存しない（閉じたのは、やめたのと同じ）
+  if (run !== walletRun) return;
+  if (error) {
+    patchWrite({ nwcNotice: walletFailureText(error) });
+    return;
+  }
+  try {
+    saveNwcUri(pubkey, uri);
+  } catch (saveError) {
+    patchWrite({ nwcNotice: saveError?.code === 'save-failed' ? TEXT.nwcSaveFailed : TEXT.nwcBad });
+    return;
+  }
+  closeWrite();
+}
+
+// 確かめられなかったときの知らせ。返事がない、時間切れ、読めない返事は、どれも「返事がなかった」として扱う
+function walletFailureText(error) {
+  switch (error?.code) {
+    case 'wallet-error':
+      return TEXT.nwcRefused;
+    case 'relay-unreachable':
+      return TEXT.nwcUnreachable;
+    case 'invalid-uri':
+      return TEXT.nwcBad;
+    default:
+      return TEXT.nwcNoReply;
+  }
 }
 
 // 画面に先に出す形（保存して読み直すと、リレーの中身になる）。空にした項目は、外す
@@ -575,27 +649,10 @@ export async function copyInvoice() {
   patchWrite({ notice: outcome === 'copied' ? TEXT.copied : TEXT.copyFailed });
 }
 
-// ウォレット（NWC）の接続。マイカードの編集の中で、この端末に保存する（リレーにもマイカードにも出さない）
+// ウォレット（NWC）の接続。マイカードの編集の中で入れる。保存のときに確かめて、この端末に保存する（リレーにもマイカードにも出さない）
 export const nwcText = () => nwcDraft;
 export function setNwcDraft(text) {
   nwcDraft = String(text ?? '');
-}
-
-export function saveNwc() {
-  const { me } = getState();
-  if (!me) return;
-  if (nwcDraft.trim() === '') {
-    patchWrite({ nwcNotice: TEXT.nwcEmpty });
-    return;
-  }
-  try {
-    saveNwcUri(me.pubkey, nwcDraft);
-  } catch (error) {
-    patchWrite({ nwcNotice: error?.code === 'save-failed' ? TEXT.nwcSaveFailed : TEXT.nwcBad });
-    return;
-  }
-  nwcDraft = '';
-  patchWrite({ nwcNotice: TEXT.nwcSaved });
 }
 
 export function forgetNwc() {

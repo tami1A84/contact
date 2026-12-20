@@ -316,7 +316,7 @@ function profileSheet({ state, pending, notice: message, nwcNotice }) {
     para('変えた項目だけを送ります。確認済みアドレスと写真は、変わりません。'),
     ...PROFILE_ROWS.map((row) => profileField({ ...row, busy })),
     notice(message),
-    // ウォレットは、保存とは別に、押したときに保存される。保存・やめるの並びは、シートの最後のまま
+    // ウォレットは、下の保存で一緒に確かめて保存する（返事があったときだけ）。保存・やめるの並びは、シートの最後のまま
     nwcBlock({ status: nwcStatus(state.me.pubkey), notice: nwcNotice }),
     actionsRow(
       button({ label: busy ? '送信中…' : '保存', primary: true, disabled: busy, onclick: actions.submitProfile }),
@@ -345,13 +345,9 @@ function nwcBlock({ status, notice: message }) {
     { class: 'sheet__group', 'aria-label': 'ウォレット（Nostr Wallet Connect）' },
     el('p', { class: 'sheet__label', text: 'ウォレット（Nostr Wallet Connect）' }),
     para(status.connected ? `つながっています（リレー：${status.host}）。` : 'つながっていません。'),
-    para('接続情報は、この端末にだけ保存します。リレーにも、マイカードにも出しません。'),
     el('label', { class: 'sheet__field' }, el('span', { class: 'sheet__label', text: '接続情報' }), input),
     notice(message),
-    actionsRow(
-      button({ label: '接続する', primary: true, onclick: actions.saveNwc }),
-      status.connected ? button({ label: '接続を外す', destructive: true, onclick: actions.forgetNwc }) : null,
-    ),
+    status.connected ? actionsRow(button({ label: '接続を外す', destructive: true, onclick: actions.forgetNwc })) : null,
   );
 }
 
