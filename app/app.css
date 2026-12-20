@@ -543,3 +543,33 @@ a.field { text-decoration: none; color: inherit; }
 .sheet__label { font: var(--text-label); color: var(--label-secondary); }
 .sheet__field .keys-input { margin: 0; }
 .keys-input--area { min-height: calc(var(--hit-min) * 1.6); resize: vertical; line-height: 1.4; }
+
+/* Nostr ID の入力欄の右端のカメラ（QRコードを読む）。押せる領域は --hit-min */
+.sheet__input { position: relative; margin: 0 0 var(--gap-md); }
+.sheet__input .keys-input { margin: 0; padding-right: calc(var(--hit-min) + var(--gap-sm)); }
+.sheet__input-action {
+  position: absolute; top: 0; right: 0; display: grid; place-items: center;
+  width: var(--hit-min); height: var(--hit-min); padding: 0; border: 0; background: none;
+  color: var(--label-secondary); -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.sheet__input-action:active { opacity: 0.6; }
+.sheet__input-action:disabled { opacity: 0.4; }
+
+/* 読み取りの面。映像は正方形に切り抜く。準備中は同じ大きさの地に文字だけ */
+.sheet__scan { display: flex; flex-direction: column; align-items: center; margin: 0 0 var(--gap-md); }
+.scan {
+  position: relative; box-sizing: border-box; width: min(100%, 11rem); aspect-ratio: 1; margin: 0 0 var(--gap-sm);
+  overflow: hidden; border-radius: var(--radius-surface); background: var(--bg-grouped);
+}
+.scan video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scan--wait { display: grid; place-items: center; padding: var(--gap-md); color: var(--label-secondary); font: var(--text-body); text-align: center; }
+
+/* マイカードの「QRコード」。地は --label-on-media（モードに関係なく白）、線は --media-fallback（モードに関係なく暗いグレー）。
+   暗い色の上の明るい QR コードは読みにくいことがあるので、どちらのモードでも白地に暗い線にする */
+.qr {
+  display: block; box-sizing: border-box; width: min(100%, 15rem); aspect-ratio: 1; margin: 0 auto var(--gap-sm);
+  padding: var(--gap-md); border-radius: var(--radius-surface);
+  background: var(--label-on-media); color: var(--media-fallback);
+}
+.qr svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+.sheet__id { font: var(--text-mono); color: var(--label-secondary); text-align: center; margin: 0 0 var(--gap-md); }
