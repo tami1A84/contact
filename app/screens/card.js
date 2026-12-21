@@ -64,13 +64,14 @@ function contactActions(npub, pubkey) {
 }
 
 // notice のあるアクションには、結果を出す場所を作り、onClick に渡す。
-// href のあるアクションは、ほかのページを開くリンク。image は、アイコンの代わりに出す画像（Post のアイコン）
+// href のあるアクションは、ほかのアプリ（メッセージ・ポスト）を開くリンク。連絡先の上で開かず、別のタブで開く（連絡先は残す。issue #20）。
+// image は、アイコンの代わりに出す画像（Post のアイコン）
 // 文字のラベルは出さない（オーナーの答え、2026-12-20。マイカードも連絡先カードも）。名前は aria-label で持つ
 function actionItem({ label, icon: name, disabled, onClick, notice, href, image }) {
   const noticeEl = notice ? el('span', { class: 'action__notice', role: 'status' }) : null;
   const face = image ? el('img', { class: 'action__image', src: image, alt: '', width: 60, height: 60 }) : icon(name);
   const control = href
-    ? el('a', { class: 'glass glass--action glass--on-media', href, 'aria-label': label }, face)
+    ? el('a', { class: 'glass glass--action glass--on-media', href, target: '_blank', rel: 'noopener', 'aria-label': label }, face)
     : el(
         'button',
         {
