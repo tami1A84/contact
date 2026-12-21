@@ -7,6 +7,7 @@ import { qrBox } from '../qr.js';
 import { scanVideo } from '../qr-scan.js';
 import { knownPeople } from '../store.js';
 import * as actions from '../write-actions.js';
+import { messageThreadUrl } from '../message-link.js';
 
 const TITLE_ID = 'write-title';
 
@@ -375,9 +376,49 @@ function invoiceField(invoice) {
   return el('label', { class: 'sheet__field' }, el('span', { class: 'sheet__label', text: '請求書' }), area);
 }
 
+// 連絡先カードのメッセージ（issue #20）。本文を入れて送る（NIP-17。包み方は dm.js）。送るたびに Face ID で確認する。
+// 送っている間は Escape で閉じない。送れたらシートを閉じる。相手が受け取りの設定（kind:10050）をしていなければ送らない。
+// 会話の続きは「メッセージ」で読む（下の「メッセージで開く」）。
+function messageSheet({ name, pubkey, notice: message, dm }) {
+  const busy = Boolean(dm?.sending);
+  const canSend = dm?.inbox === 'ok';
+  const href = messageThreadUrl(pubkey);
+  return zapSheetOf(busy,
+    title(`${name} にメッセージ`),
+    canSend ? messageField({ busy }) : null,
+    notice(message),
+    actionsRow(
+      canSend
+        ? button({ label: busy ? '送信中…' : '送信', primary: true, disabled: busy, onclick: sendMessageFromSheet })
+        : null,
+      href ? el('a', { class: 'button button--text', href, text: 'メッセージで開く' }) : null,
+      button({ label: 'やめる', disabled: busy, onclick: actions.closeWrite }),
+    ),
+  );
+}
+
+// 送る。本文が空なら、文は出さずに本文の欄へ戻す（説明文は置かない）
+function sendMessageFromSheet() {
+  if (actions.submitMessage() === 'empty') document.querySelector('textarea[aria-label="メッセージ"]')?.focus();
+}
+
+// 本文の欄。入力のたびに覚えるだけ（組み直さない）
+function messageField({ busy }) {
+  const area = el('textarea', {
+    class: 'keys-input keys-input--area',
+    rows: '4',
+    'aria-label': 'メッセージ',
+    autocapitalize: 'sentences',
+    disabled: busy,
+    oninput: (event) => actions.setMessageText(event.currentTarget.value),
+  });
+  area.value = actions.messageText();
+  return el('label', { class: 'sheet__field' }, el('span', { class: 'sheet__label', text: 'メッセージ' }), area);
+}
+
 // 開いているシートの配列（0か1つ）。main.js が、画面の後ろに足す
 export function writeSheets(state) {
-  const { sheet: open, pubkey, listId, pending, notice: message, shrink, scan, fromLink, zap, nwcNotice } = state.write;
+  const { sheet: open, pubkey, listId, pending, notice: message, shrink, scan, fromLink, zap, nwcNotice, dm } = state.write;
   if (!open || !state.me) return [];
   const profile = pubkey ? (knownPeople(state).get(pubkey) ?? { pubkey }) : null;
   const ctx = {
@@ -393,6 +434,7 @@ export function writeSheets(state) {
     fromLink,
     zap,
     nwcNotice,
+    dm,
   };
   switch (open) {
     case 'add':
@@ -413,6 +455,8 @@ export function writeSheets(state) {
       return [deleteListSheet({ ...ctx, list: state.lists.find((l) => l.d === listId && !l.isPrivate) ?? null })];
     case 'zap':
       return [zapSheet(ctx)];
+    case 'message':
+      return [messageSheet(ctx)];
     default:
       return [];
   }
