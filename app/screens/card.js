@@ -1,5 +1,5 @@
 // 連絡先カード（1人の詳細）とマイカード（pattern.contact-card）
-// 上に並ぶアクションボタン：メッセージは、アプリの中で送るシートを開く（issue #20。送り方は app/dm.js、シートは write-sheets.js の messageSheet。会話は「メッセージで開く」から）。Zap は、ライトニングアドレスのある人にアプリの中で送る（issue #21。送る画面は write-sheets.js の zapSheet）。ノートは Post のその人のページを開く（issue #23。app/post-link.js）。
+// 上に並ぶアクションボタン：メッセージは、アプリの中で送るシートを開く（issue #20。送り方は app/dm.js、シートは write-sheets.js の messageSheet。会話は「メッセージで開く」から）。Zap は、ライトニングアドレスのある人にアプリの中で送る（issue #21。送る画面は write-sheets.js の zapSheet）。ノートは Post でその人へのメンションを入れた新規ポストを開く（issue #23、#20。app/post-link.js）。
 // 「共有」は、マイカードと連絡先カードで違う：
 //   マイカードは、追加のリンク（開くと Nostr ID の追加の画面が出る。app/add-link.js）を共有シートに渡す（使えないときはコピー。app/share.js）。
 //   連絡先カードは、共有シートを使わず、Nostr ID（npub）の文字列をコピーするだけ（オーナーの依頼、issue #22）。
