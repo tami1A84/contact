@@ -29,7 +29,7 @@ const LISTS = [
   { d: 'family', title: '家族', isPrivate: true, pubkeys: [] },
 ];
 const ACTION_LABELS = ['メッセージ', 'Zap', '共有', 'ノート'];
-const LINK_ACTION_LABELS = ['ノート'];
+const LINK_ACTION_LABELS = ['メッセージ', 'ノート'];
 
 function trackErrors(page) {
   const errors = [];
@@ -127,7 +127,7 @@ test('連絡先カード：アクションは4つ、色はそろえる（Zapだ�
   await expect(page.getByRole('heading', { name: 'Alice Example' })).toBeVisible();
   const styles = [];
   for (const label of ACTION_LABELS) {
-    // ノートは Post へのリンク（アイコンは画像）。ほかは押すボタン（アイコンは線の SVG）
+    // メッセージとノートはほかのアプリへのリンク（ノートのアイコンは画像）。ほかは押すボタン（アイコンは線の SVG）
     const control = page.getByRole(LINK_ACTION_LABELS.includes(label) ? 'link' : 'button', { name: label, exact: true });
     const style = await control.evaluate((node) => {
       const computed = getComputedStyle(node);
@@ -150,7 +150,7 @@ test('連絡先カード：アクションは4つ、色はそろえる（Zapだ�
   expect(errors).toEqual([]);
 });
 
-// 共有はコピーする（share.spec.mjs で確かめる）。メッセージは送るシートを開き、ノートは Post へのリンク（下のテスト）。
+// 共有はコピーする（share.spec.mjs で確かめる）。メッセージとノートはほかのアプリへのリンク（下のテスト）。
 // ここでは、ライトニングアドレスのない人の Zap が押せないことだけを確かめる
 const VISUAL_ONLY_ACTION_LABELS = ['Zap'];
 test('ライトニングアドレスのない人の Zap は、押しても画面も移動も開かない', async ({ page }) => {
@@ -165,20 +165,17 @@ test('ライトニングアドレスのない人の Zap は、押しても画面
   expect(popups).toBe(0);
 });
 
-// メッセージは、アプリの中で送るシートを開く（issue #20）。会話は「メッセージで開く」から、メッセージ（www.nmessage.xyz）のその人との会話を npub で開く。
-// 送り方（NIP-17）は tests/unit/dm.test.mjs で確かめる
-test('連絡先カード：メッセージは送るシートを開き、「メッセージで開く」はその人との会話を開く', async ({ page }) => {
+// メッセージは、メッセージ（www.nmessage.xyz）のその人との会話を npub で開く（issue #20）。実際のメッセージには行かず、代わりのページで開く先を確かめる
+test('連絡先カード：メッセージは、メッセージのその人との会話を開く（npub で）', async ({ page }) => {
   const errors = trackErrors(page);
   await page.route('https://www.nmessage.xyz/**', (route) =>
     route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>メッセージ</title><p>代わりのページ</p>' }),
   );
   await open(page, `#/p/${npubFromHex(ALICE.pubkey)}`);
-  await page.getByRole('button', { name: 'メッセージ', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Alice Example にメッセージ' })).toBeVisible();
   const target = `https://www.nmessage.xyz/#/c/${npubFromHex(ALICE.pubkey)}`;
-  const link = page.getByRole('link', { name: 'メッセージで開く', exact: true });
-  await expect(link).toHaveAttribute('href', target);
-  await link.click();
+  const message = page.getByRole('link', { name: 'メッセージ', exact: true });
+  await expect(message).toHaveAttribute('href', target);
+  await message.click();
   await expect(page).toHaveURL(target);
   expect(errors).toEqual([]);
 });
