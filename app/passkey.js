@@ -136,6 +136,11 @@ export function signWithCurrentKey(template) {
   return nosskey().signEvent(template);
 }
 
+// メッセージ（NIP-17）の seal の暗号化。今の鍵で、宛先との NIP-44 で暗号化する（秘密鍵の値は SDK の中で使う）
+export function encryptWithCurrentKey(peerPubkey, plaintext) {
+  return nosskey().nip44Encrypt(peerPubkey, plaintext);
+}
+
 // 書き込みの前に、鍵を使える状態にしておく。ボタンを押した処理の中で、同じ場で呼ぶ（Safari は、操作の外で
 // WebAuthn を開けないことがあるため）。鍵は SDK で60秒キャッシュされるので、リレーを読んだあとの署名では
 // もう一度 Face ID を求めない。戻り値（暗号文）は使わない。
