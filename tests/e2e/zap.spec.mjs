@@ -1,4 +1,4 @@
-// Zap（flow.zap、issue #21）：連絡先カードの ₿ から、金額とひとことを選んで送る。送るたびに Face ID で確認する。
+// Zap（flow.zap、issue #21）：連絡先カードの ₿ から、金額とひとことを入れて送る（金額に既定の値はない）。送るたびに Face ID で確認する。
 // 払い方は、NWC（マイカードの編集で登録）→ WebLN（ブラウザのウォレット）→ 請求書（コピーして外で払う）。
 // 依頼（kind 9734）は、受け取る人の読み先（取れなければ yabu.me）を入れて署名し、窓口（LNURL-pay）に渡す。
 // NWC の払いの依頼は、ウォレットのリレーにだけ届く。ご自身の書き込み先やインデクサーには出ない。
@@ -94,6 +94,9 @@ async function addContact(page, pubkey) {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
+// 金額（sats）の欄。既定の金額はないので、送る前に入れる
+const amountOf = (sheet) => sheet.getByRole('textbox', { name: '金額（sats）', exact: true });
+
 test('Zap：NWC で払う。依頼は署名して相手の読み先へ、払いはウォレットへ。送るたびに Face ID を求め、接続情報はこの端末の外へ出さない', async ({
   page,
   context,
@@ -147,29 +150,29 @@ test('Zap：NWC で払う。依頼は署名して相手の読み先へ、払い�
   await zap.click();
   sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'Alice Example に Zap' })).toBeVisible();
-  await expect(sheet.getByRole('button', { name: '100 sats', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await sheet.getByRole('button', { name: '500 sats', exact: true }).click();
-  await sheet.getByRole('button', { name: '100 sats', exact: true }).click();
+  // 金額の欄は空で始まる（既定の金額はない）。ボタンにない 250 sats を入れる
+  await expect(amountOf(sheet)).toHaveValue('');
+  await amountOf(sheet).fill('250');
   await sheet.getByRole('textbox', { name: 'ひとこと（任意）' }).fill('ありがとう');
   await sheet.screenshot({ path: testInfo.outputPath('03-zap-sheet.png') });
 
   const before = faceIds();
   await sheet.getByRole('button', { name: '送る', exact: true }).click();
-  await expect(sheet.getByRole('heading', { name: 'Alice Example に送りました' })).toBeVisible();
-  await expect(sheet).toContainText('100 sats を送りました。');
+  // 払えたら、シートは閉じる（「送りました」の画面は出さない）
+  await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 15000 });
   expect(faceIds() - before).toBe(1);
-  await sheet.screenshot({ path: testInfo.outputPath('04-zap-sent.png') });
+  await page.screenshot({ path: testInfo.outputPath('04-zap-sent.png') });
 
   // 依頼（kind 9734）は、署名が正しく、相手・金額・読み先・ひとことが入っている
   expect(lightning).toHaveLength(1);
-  expect(lightning[0].amount).toBe('100000');
+  expect(lightning[0].amount).toBe('250000');
   const request = JSON.parse(lightning[0].nostr);
   expect(verifyEvent(request)).toBe(true);
   expect(request).toMatchObject({ kind: 9734, pubkey: me.pubkey, content: 'ありがとう' });
   expect(request.tags).toEqual(
     expect.arrayContaining([
       ['p', ALICE.pubkey],
-      ['amount', '100000'],
+      ['amount', '250000'],
       ['relays', `wss://${FALLBACK}/`],
     ]),
   );
@@ -210,14 +213,14 @@ test('Zap：NIP-44 だけのウォレットでも払える。案内（kind 13194
   await page.goto(`/#/p/${ALICE_NPUB}`);
   await page.getByRole('button', { name: 'Zap', exact: true }).click();
   const sheet = page.getByRole('dialog');
+  await amountOf(sheet).fill('250');
   await sheet.getByRole('button', { name: '送る', exact: true }).click();
-  // 成功か、失敗の知らせ（返事がない、など）が出るまで待つ。失敗なら、その画面を残してから落ちる
-  const sent = sheet.getByRole('heading', { name: 'Alice Example に送りました' });
-  const failed = sheet.getByRole('status').filter({ hasText: 'ウォレットから返事がありません' });
-  await expect(sent.or(failed)).toBeVisible({ timeout: 90_000 });
-  await sheet.screenshot({ path: testInfo.outputPath('07-zap-nip44-wallet.png') });
-  await expect(sent).toBeVisible();
-  await expect(sheet).toContainText('100 sats を送りました。');
+  // 払えたら、シートは閉じる。返事がないときは知らせを出して残るので、その画面を撮ってから落ちる
+  await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 90_000 }).catch(async (error) => {
+    await sheet.screenshot({ path: testInfo.outputPath('07-zap-nip44-wallet-failed.png') });
+    throw error;
+  });
+  await page.screenshot({ path: testInfo.outputPath('07-zap-nip44-closed.png') });
   // 依頼は NIP-44 で、encryption タグつき。払ったのは、ウォレットが開けた請求書だけ
   expect(wallet.requests).toHaveLength(1);
   expect(wallet.requests[0].tags).toContainEqual(['encryption', 'nip44_v2']);
@@ -239,6 +242,7 @@ test('Zap：ウォレットがないときは、請求書を見せてコピー�
   await page.getByRole('button', { name: 'Zap', exact: true }).click();
   const sheet = page.getByRole('dialog');
 
+  await amountOf(sheet).fill('100');
   const before = faceIds();
   await sheet.getByRole('button', { name: '送る', exact: true }).click();
   await expect(sheet.getByRole('heading', { name: 'Alice Example への請求書' })).toBeVisible();
@@ -283,18 +287,22 @@ test('Zap：ブラウザのウォレット（WebLN）で払う。続けて送っ
   await addContact(page, ALICE.pubkey);
   await page.goto(`/#/p/${ALICE_NPUB}`);
 
-  for (const round of [1, 2]) {
+  for (const [round, sats] of [[1, 250], [2, 1200]]) {
     await page.getByRole('button', { name: 'Zap', exact: true }).click();
     const sheet = page.getByRole('dialog');
+    // 開き直すと、金額は空で始まる（前の金額は引き継がない）
+    await expect(amountOf(sheet)).toHaveValue('');
+    await amountOf(sheet).fill(String(sats));
     const before = faceIds();
     await sheet.getByRole('button', { name: '送る', exact: true }).click();
-    await expect(sheet.getByRole('heading', { name: 'Alice Example に送りました' })).toBeVisible();
+    // 払えたら、シートは閉じる
+    await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 15000 });
     expect(faceIds() - before, `送る ${round} 回目`).toBe(1);
-    await sheet.getByRole('button', { name: '閉じる', exact: true }).click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
   }
   expect(await page.evaluate(() => window.__weblnPaid)).toEqual([INVOICE, INVOICE]);
   expect(lightning).toHaveLength(2);
+  // 入れた金額が、そのまま窓口に渡る（ボタンの金額ではない）。2 回目は前の金額を引き継がない
+  expect(lightning.map((call) => call.amount)).toEqual(['250000', '1200000']);
   expect(errors).toEqual([]);
 });
 
@@ -309,6 +317,7 @@ test('Zap：ウォレットが断ったときは、理由と次にすること�
   await page.goto(`/#/p/${ALICE_NPUB}`);
   await page.getByRole('button', { name: 'Zap', exact: true }).click();
   const sheet = page.getByRole('dialog');
+  await amountOf(sheet).fill('100');
   await sheet.getByRole('button', { name: '送る', exact: true }).click();
   await expect(sheet.getByRole('status')).toContainText('ウォレットが支払いを断りました');
   await expect(sheet.getByRole('button', { name: '送る', exact: true })).toBeEnabled();
@@ -317,7 +326,7 @@ test('Zap：ウォレットが断ったときは、理由と次にすること�
   expect(errors).toEqual([]);
 });
 
-test('Zap：送っている間は、Escape でシートを閉じられない。払いの結果は、このシートで見届けられる', async ({ page, context }) => {
+test('Zap：送っている間は、Escape でシートを閉じられない。払えたら、シートは閉じる', async ({ page, context }) => {
   const wallet = nwcWallet({ walletSecret: WALLET_SECRET, preimage: PREIMAGE, delayMs: 1500 });
   const lightning = [];
   await routeLightning(page, lightning);
@@ -327,16 +336,54 @@ test('Zap：送っている間は、Escape でシートを閉じられない。�
   await page.goto(`/#/p/${ALICE_NPUB}`);
   await page.getByRole('button', { name: 'Zap', exact: true }).click();
   const sheet = page.getByRole('dialog');
+  await amountOf(sheet).fill('100');
   await sheet.getByRole('button', { name: '送る', exact: true }).click();
   await expect(sheet.getByRole('button', { name: '送信中…', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(1);
   await expect(sheet.getByRole('button', { name: '送信中…', exact: true })).toBeVisible();
-  await expect(sheet.getByRole('heading', { name: 'Alice Example に送りました' })).toBeVisible({ timeout: 15000 });
+  // 払えたら、シートは閉じる
+  await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 15000 });
   expect(wallet.paid).toHaveLength(1);
   expect(errors).toEqual([]);
 });
 
+
+test('Zap：金額は空で始まる（既定の金額はない）。送る画面に説明文は置かない。数字でない・0 以下は、Face ID も請求も出さず、文は出さずに金額の欄へ戻す。全角の数字は受ける', async ({ page, context }, testInfo) => {
+  const lightning = [];
+  await routeLightning(page, lightning);
+  const { errors, faceIds } = await start(page, context);
+  await addContact(page, ALICE.pubkey);
+  await page.goto(`/#/p/${ALICE_NPUB}`);
+  await page.getByRole('button', { name: 'Zap', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  // 金額の欄は空で、金額のボタンはない
+  await expect(amountOf(sheet)).toHaveValue('');
+  await expect(sheet.getByRole('button', { name: /sats$/ })).toHaveCount(0);
+  // 説明文は置かない（送るたびの一文も、金額の一文も出さない）
+  await expect(sheet).not.toContainText('送るたびに');
+  await sheet.screenshot({ path: testInfo.outputPath('08-zap-sheet-initial.png') });
+
+  const before = faceIds();
+  for (const text of ['', '0', '1.5', '-5', '12円']) {
+    await amountOf(sheet).fill(text);
+    await sheet.getByRole('button', { name: '送る', exact: true }).click();
+    // 文は出さず、金額の欄へ戻す
+    await expect(amountOf(sheet)).toBeFocused();
+    await expect(sheet.getByRole('status')).toHaveCount(0);
+    if (text === '') await sheet.screenshot({ path: testInfo.outputPath('09-zap-amount-empty.png') });
+  }
+  expect(faceIds() - before).toBe(0);
+  expect(lightning).toEqual([]);
+
+  // 全角の数字は受ける。ウォレットがないので、12 sats の請求書を見せる
+  await amountOf(sheet).fill('１２');
+  await sheet.getByRole('button', { name: '送る', exact: true }).click();
+  await expect(sheet.getByRole('heading', { name: 'Alice Example への請求書' })).toBeVisible();
+  await expect(sheet).toContainText('12 sats の請求書です');
+  expect(lightning.map((call) => call.amount)).toEqual(['12000']);
+  expect(errors).toEqual([]);
+});
 
 // マイカード（kind:0）を置いて、マイカードの画面で読み直す
 async function putMyCard(page, yabu, me, name) {

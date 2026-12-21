@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ZapError, buildZapRequestTemplate, choosePaymentPath, satsToMsat, sendZap } from '../../app/zap.js';
+import { ZapError, buildZapRequestTemplate, choosePaymentPath, parseSatsInput, satsToMsat, sendZap } from '../../app/zap.js';
 import { LnurlError } from '../../app/lnurl.js';
 import { isValidEvent } from '../../app/events.js';
 import { publicKeyOf, signWithSecret } from '../../app/local-sign.js';
@@ -41,6 +41,15 @@ test('金額：sats を msat にする。0 や小数は bad-amount', () => {
   assert.equal(satsToMsat(21), 21_000);
   assert.throws(() => satsToMsat(0), (e) => e instanceof ZapError && e.code === 'bad-amount');
   assert.throws(() => satsToMsat(1.5), (e) => e.code === 'bad-amount');
+  assert.throws(() => satsToMsat(9_007_199_254_741), (e) => e.code === 'bad-amount');
+});
+
+test('金額の入力：整数の数字だけ受ける（前後の空白と全角は可）。空・0・符号・小数・単位・区切りは bad-amount', () => {
+  assert.equal(parseSatsInput('250'), 250);
+  assert.equal(parseSatsInput(' ２５０ '), 250);
+  for (const text of ['', '  ', '0', '-5', '1.5', '1e3', '12円', '1,000', undefined]) {
+    assert.throws(() => parseSatsInput(text), (e) => e instanceof ZapError && e.code === 'bad-amount', JSON.stringify(text));
+  }
 });
 
 test('依頼の下書き：p・amount・relays のタグ、内容は前後の空白を除く', () => {

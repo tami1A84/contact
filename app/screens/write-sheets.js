@@ -6,7 +6,6 @@ import { displayName, npubOf, shortNpub } from '../format.js';
 import { qrBox } from '../qr.js';
 import { scanVideo } from '../qr-scan.js';
 import { knownPeople } from '../store.js';
-import { SATS_PRESETS } from '../zap.js';
 import * as actions from '../write-actions.js';
 
 const TITLE_ID = 'write-title';
@@ -297,19 +296,11 @@ function zapSheetOf(busy, ...children) {
   );
 }
 
-// 連絡先カードの Zap。金額を選び、ひとことを入れて、送る。送るたびに Face ID で確認する（flow.passkey-signin）。
+// 連絡先カードの Zap。金額を入れ、ひとことを入れて、送る（金額に既定の値はない）。送るたびに Face ID で確認する（flow.passkey-signin）。
 // ウォレットが無いときは、請求書をコピーして、外のウォレットで払う。
 function zapSheet({ name, notice: message, zap }) {
-  const sats = zap?.sats ?? SATS_PRESETS[1];
+  const sats = zap?.sats;
   const busy = Boolean(zap?.sending);
-  if (zap?.paid) {
-    return zapSheetOf(busy,
-      title(`${name} に送りました`),
-      para(`${sats} sats を送りました。`),
-      notice(message),
-      actionsRow(button({ label: '閉じる', primary: true, onclick: actions.closeWrite })),
-    );
-  }
   if (zap?.invoice) {
     return zapSheetOf(busy,
       title(`${name} への請求書`),
@@ -324,27 +315,35 @@ function zapSheet({ name, notice: message, zap }) {
   }
   return zapSheetOf(busy,
     title(`${name} に Zap`),
-    para('金額を選んで、送るを押してください。送るたびに Face ID で確認します。'),
-    el(
-      'div',
-      { class: 'sheet__actions', role: 'group', 'aria-label': '金額' },
-      ...SATS_PRESETS.map((value) =>
-        button({
-          label: `${value} sats`,
-          primary: value === sats,
-          pressed: value === sats,
-          disabled: busy,
-          onclick: () => actions.setZapSats(value),
-        }),
-      ),
-    ),
+    amountField({ busy }),
     commentField({ busy }),
     notice(message),
     actionsRow(
-      button({ label: busy ? '送信中…' : '送る', primary: true, disabled: busy, onclick: actions.submitZap }),
+      button({ label: busy ? '送信中…' : '送る', primary: true, disabled: busy, onclick: sendZapFromSheet }),
       button({ label: 'やめる', disabled: busy, onclick: actions.closeWrite }),
     ),
   );
+}
+
+// 送る。金額が数でなければ、文は出さずに金額の欄へ戻す（説明文は置かない）。
+function sendZapFromSheet() {
+  if (actions.submitZap() === 'amount') document.querySelector('input[aria-label="金額（sats）"]')?.focus();
+}
+
+// 金額（sats）の欄。既定の金額は置かず、空で始める。数字の入力（iPhone では数字のキーボード）。入力のたびに覚えるだけ（組み直さない）
+function amountField({ busy }) {
+  const input = el('input', {
+    class: 'keys-input',
+    type: 'text',
+    inputmode: 'numeric',
+    'aria-label': '金額（sats）',
+    autocomplete: 'off',
+    autocorrect: 'off',
+    disabled: busy,
+    oninput: (event) => actions.setZapAmount(event.currentTarget.value),
+  });
+  input.value = actions.zapAmountText();
+  return el('label', { class: 'sheet__field' }, el('span', { class: 'sheet__label', text: '金額（sats）' }), input);
 }
 
 function commentField({ busy }) {

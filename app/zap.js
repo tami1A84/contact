@@ -5,7 +5,6 @@ import { checkAmount, fetchPayParams, requestInvoice } from './lnurl.js';
 
 export const ZAP_REQUEST_KIND = 9734;
 export const MAX_COMMENT_CHARS = 200;
-export const SATS_PRESETS = Object.freeze([21, 100, 500, 1000]);
 
 const HEX64 = /^[0-9a-f]{64}$/;
 
@@ -17,9 +16,19 @@ export class ZapError extends Error {
   }
 }
 
+// sats を msat にする。1 以上の整数で、msat にしても正確に表せる数だけ（それ以外は bad-amount）
 export function satsToMsat(sats) {
-  if (!Number.isSafeInteger(sats) || sats <= 0) throw new ZapError('bad-amount');
+  if (!Number.isSafeInteger(sats) || sats <= 0 || !Number.isSafeInteger(sats * 1000)) throw new ZapError('bad-amount');
   return sats * 1000;
+}
+
+// 金額の欄の文字を sats（数）にする。前後の空白と全角の数字は受ける。数字の並びだけ（符号・小数・単位・区切りは bad-amount）
+export function parseSatsInput(text) {
+  const ascii = String(text ?? '').trim().replace(/[０-９]/g, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0xfee0));
+  if (!/^[0-9]+$/.test(ascii)) throw new ZapError('bad-amount');
+  const sats = Number(ascii);
+  satsToMsat(sats);
+  return sats;
 }
 
 // 依頼の下書き（未署名）。タグは NIP-57 のとおり、p・amount・relays。内容は任意の一言
@@ -87,8 +96,8 @@ export async function sendZap({
 // 失敗の理由を、画面に出す文にする。facts と、次にできること。秘密や内部の詳しい値は出さない。
 const FAILURE_TEXT = Object.freeze({
   'confirm-cancelled': 'Face ID の確認が取り消されたので、送っていません。',
-  'bad-amount': '金額が正しくありません。選び直してください。',
-  'amount-range': 'この人が受け取れる金額の外です。別の金額を選んでください。',
+  'bad-amount': '金額が正しくありません。',
+  'amount-range': 'この人が受け取れる金額の外です。別の金額を入れてください。',
   'bad-range': 'この人の金額の範囲を読めませんでした。少し待ってから、もう一度お試しください。',
   'bad-address': 'ライトニングアドレスの形が正しくありません。マイカードの情報を確かめてください。',
   'not-pay-endpoint': 'このライトニングアドレスは、支払いを受け取れません。',

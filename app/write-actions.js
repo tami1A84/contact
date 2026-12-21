@@ -17,7 +17,7 @@ import { npubFromHex } from './bech32.js';
 import { cleanLine } from './format.js';
 import { personKeyFrom } from './person-key.js';
 import { startScan, stopScan } from './qr-scan.js';
-import { SATS_PRESETS, MAX_COMMENT_CHARS, choosePaymentPath, sendZap, zapFailureText } from './zap.js';
+import { MAX_COMMENT_CHARS, choosePaymentPath, parseSatsInput, sendZap, zapFailureText } from './zap.js';
 import { checkWalletConnection, parseNwcUri, payInvoiceWithNwc } from './nwc.js';
 import { payWithWebln, weblnAvailable } from './webln.js';
 import { forgetNwcUri, loadNwcUri, saveNwcUri } from './nwc-store.js';
@@ -53,7 +53,8 @@ let profileStart = {};
 let profileDraft = {};
 // 人数が大きく減るとき、確認のあとに送り直す関数
 let retry = null;
-// Zap のひとこと、ウォレットの接続情報の入力（どちらも、入力のたびに覚えるだけ）
+// Zap の金額（sats）とひとこと、ウォレットの接続情報の入力（どれも、入力のたびに覚えるだけ）
+let zapAmount = '';
 let zapComment = '';
 let nwcDraft = '';
 // 送りの番号。閉じたり、新しく送ったりしたら進め、古い送りの結果は画面に出さない
@@ -142,6 +143,7 @@ export function closeWrite() {
   profileStart = {};
   profileDraft = {};
   retry = null;
+  zapAmount = '';
   zapComment = '';
   nwcDraft = '';
   zapRun += 1;
@@ -573,18 +575,19 @@ function withProfile(me, change) {
   return next;
 }
 
-// Zap（連絡先カードの ₿ から）。金額とひとことを選んで送る。送るたびに Face ID で確認する（オーナーの決定、2026-12-20）
+// Zap（連絡先カードの ₿ から）。金額とひとこと入れて送る（金額に既定の値はない）。送るたびに Face ID で確認する（オーナーの決定、2026-12-20）
 export function openZap(pubkey) {
   if (!getState().me || !pubkey) return;
+  zapAmount = '';
   zapComment = '';
   zapRun += 1;
-  patchWrite({ ...CLOSED, sheet: 'zap', pubkey, zap: { sats: SATS_PRESETS[1], sending: false, invoice: '', paid: false } });
+  patchWrite({ ...CLOSED, sheet: 'zap', pubkey, zap: { sats: null, sending: false, invoice: '' } });
 }
 
-export function setZapSats(sats) {
-  const current = writeNow();
-  if (current.sheet !== 'zap' || current.zap.sending || !SATS_PRESETS.includes(sats)) return;
-  patchWrite({ zap: { ...current.zap, sats }, notice: '' });
+// 金額（sats）は、入力のたびに覚えるだけ（組み直さない）。送るときに数にして確かめる
+export const zapAmountText = () => zapAmount;
+export function setZapAmount(text) {
+  zapAmount = String(text ?? '');
 }
 
 // ひとことは、入力のたびに覚えるだけ（組み直さない）。上限の文字数で切る（依頼の内容は、受け取った人の記録に残る）
@@ -597,22 +600,29 @@ export function setZapComment(text) {
 export function submitZap() {
   const { me } = getState();
   const current = writeNow();
-  if (!me || current.sheet !== 'zap' || current.zap.sending || current.zap.paid || current.zap.invoice) return;
+  if (!me || current.sheet !== 'zap' || current.zap.sending || current.zap.invoice) return;
   const lud16 = cleanLine(knownPeople(getState()).get(current.pubkey)?.lud16, 254);
   if (!lud16) {
     patchWrite({ notice: TEXT.noLightning });
     return;
+  }
+  // 金額は、Face ID の前に確かめる。数でなければ、送らずに 'amount' を返す（文は出さず、金額の欄へ戻す。画面は write-sheets.js）
+  let sats;
+  try {
+    sats = parseSatsInput(zapAmount);
+  } catch {
+    return 'amount';
   }
   const run = ++zapRun;
   const nwcUri = loadNwcUri(me.pubkey);
   const path = choosePaymentPath({ hasNwc: nwcUri !== null, hasWebln: weblnAvailable() });
   passkey.clearKeyCache();
   const unlocked = unlockSafely();
-  patchWrite({ zap: { ...current.zap, sending: true }, notice: '' });
+  patchWrite({ zap: { ...current.zap, sats, sending: true }, notice: '' });
   payZap({
     recipient: current.pubkey,
     lud16,
-    sats: current.zap.sats,
+    sats,
     comment: zapComment,
     sender: me.pubkey,
     path,
@@ -621,8 +631,12 @@ export function submitZap() {
   }).then(
     (result) => {
       if (run !== zapRun) return;
-      const zap = { ...writeNow().zap, sending: false };
-      patchWrite({ zap: result.paid ? { ...zap, paid: true } : { ...zap, invoice: result.invoice } });
+      // 払えたら、シートを閉じる（「送りました」の画面は出さない。オーナーの指示、2026-12-21 18:09 JST）
+      if (result.paid) {
+        closeWrite();
+        return;
+      }
+      patchWrite({ zap: { ...writeNow().zap, sending: false, invoice: result.invoice } });
     },
     (error) => {
       if (run !== zapRun) return;
