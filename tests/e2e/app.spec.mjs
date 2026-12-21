@@ -28,8 +28,10 @@ const LISTS = [
   { d: 'devs', title: '開発者', isPrivate: false, pubkeys: [hex('a'), hex('c')] },
   { d: 'family', title: '家族', isPrivate: true, pubkeys: [] },
 ];
-const ACTION_LABELS = ['メッセージ', 'Zap', '共有', 'ノート'];
-const LINK_ACTION_LABELS = ['メッセージ', 'ノート'];
+// メッセージとノートは、いったん出さない（オーナーの決定、2026-12-21）。戻すときは ['メッセージ', 'Zap', '共有', 'ノート'] と ['メッセージ', 'ノート']
+const ACTION_LABELS = ['Zap', '共有'];
+const LINK_ACTION_LABELS = [];
+const HIDDEN_ACTION_LABELS = ['メッセージ', 'ノート'];
 
 function trackErrors(page) {
   const errors = [];
@@ -121,7 +123,7 @@ test('検索は手元の連絡先を絞り込み、マイカードは隠す', as
   await expect(page.getByText('一致する連絡先はありません')).toBeVisible();
 });
 
-test('連絡先カード：アクションは4つ、色はそろえる（Zapだけ黄色にしない）', async ({ page }) => {
+test('連絡先カード：アクションは2つ（Zap と共有）、色はそろえる（Zapだけ黄色にしない）', async ({ page }) => {
   const errors = trackErrors(page);
   await open(page, `#/p/${npubFromHex(ALICE.pubkey)}`);
   await expect(page.getByRole('heading', { name: 'Alice Example' })).toBeVisible();
@@ -136,7 +138,11 @@ test('連絡先カード：アクションは4つ、色はそろえる（Zapだ�
     });
     styles.push(style);
   }
-  expect(styles).toHaveLength(4);
+  expect(styles).toHaveLength(ACTION_LABELS.length);
+  for (const label of HIDDEN_ACTION_LABELS) {
+    await expect(page.getByRole('link', { name: label, exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: label, exact: true })).toHaveCount(0);
+  }
   for (const style of styles) {
     expect(style.color).toBe(styles[0].color);
     expect(style.background).toBe(styles[0].background);
@@ -165,6 +171,8 @@ test('ライトニングアドレスのない人の Zap は、押しても画面
   expect(popups).toBe(0);
 });
 
+// メッセージとノートのボタンを戻すときは、下のテストのコメントも外す（オーナーの決定、2026-12-21）
+/*
 // メッセージは、メッセージ（www.nmessage.xyz）のその人との会話を npub で開く（issue #20）。実際のメッセージには行かず、代わりのページで開く先を確かめる
 test('連絡先カード：メッセージは、メッセージのその人との会話を開く（npub で）', async ({ page }) => {
   const errors = trackErrors(page);
@@ -212,6 +220,7 @@ for (const scheme of ['light', 'dark']) {
     await page.screenshot({ path: testInfo.outputPath(`contact-note-post-${scheme}.png`) });
   });
 }
+*/
 
 test('連絡先カード：本文・リスト・ウェブサイトを出し、https 以外はリンクにしない', async ({ page }) => {
   await open(page, `#/p/${npubFromHex(ALICE.pubkey)}`, {
