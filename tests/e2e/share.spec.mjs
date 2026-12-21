@@ -152,8 +152,9 @@ async function addAlice(page) {
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.goto(`/#/p/${ALICE_NPUB}`);
   await expect(page.getByRole('heading', { name: 'Alice Example' })).toBeVisible();
-  // 連絡先に入っている人のカードには「連絡先から削除」が出る（登録されていることの確認）
-  await expect(page.getByRole('button', { name: '連絡先から削除', exact: true })).toBeVisible();
+  // 連絡先に入っている人のカードには「連絡先から削除」を出さない（削除は「…」メニューから。登録は「連絡先に追加」が出ないことで確かめる）
+  await expect(page.getByRole('button', { name: '連絡先から削除', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '連絡先に追加', exact: true })).toHaveCount(0);
 }
 
 test('連絡先カードの「共有」：共有シートは開かず、Nostr ID（npub）をコピーし、「コピーしました」を共有の下に短く出す（ライトとダーク）', async ({

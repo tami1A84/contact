@@ -71,9 +71,8 @@ test('最後の1人を外すときは、人数（1人から0人）を出して�
   const { errors, yabu, me } = await start(page, context);
   await addByKey(page, ALICE);
   await page.locator('a[href^="#/p/"]').click();
-  // 連絡先に入っている人のカード：下に「連絡先から削除」。写真の上なので、文字は白（on-media）
-  await expect(page.getByRole('button', { name: '連絡先から削除' })).toBeVisible();
-  await expect(page.getByRole('button', { name: '連絡先から削除' })).toHaveCSS('color', 'rgb(255, 255, 255)');
+  // 連絡先に入っている人のカードには「連絡先から削除」を出さない（削除は「…」メニューから）
+  await expect(page.getByRole('button', { name: '連絡先から削除' })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('write-card-contact.png'), fullPage: true });
 
   await page.getByRole('button', { name: 'その他' }).click();
