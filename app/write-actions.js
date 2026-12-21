@@ -22,11 +22,10 @@ import { checkWalletConnection, parseNwcUri, payInvoiceWithNwc } from './nwc.js'
 import { payWithWebln, weblnAvailable } from './webln.js';
 import { forgetNwcUri, loadNwcUri, saveNwcUri } from './nwc-store.js';
 import { copyText } from './share.js';
-import { fetchInbox, messageProblem, sendDirectMessage } from './dm.js';
 
 const PUBLIC_NOTICE_KEY = 'contacts.public-notice-shown';
 // scan は、カメラで読むときの状態（null、starting、scanning、denied、unavailable、failed）。カメラは qr-scan.js が持つ
-const CLOSED = Object.freeze({ sheet: null, pubkey: null, listId: null, notice: '', shrink: null, scan: null, fromLink: false, zap: null, nwcNotice: '', dm: null });
+const CLOSED = Object.freeze({ sheet: null, pubkey: null, listId: null, notice: '', shrink: null, scan: null, fromLink: false, zap: null, nwcNotice: '' });
 const TEXT = Object.freeze({
   badPerson: 'Nostr ID（npub1…）か、公開鍵（64文字の16進数）を入れてください',
   needName: 'リストの名前を入れてください',
@@ -45,11 +44,6 @@ const TEXT = Object.freeze({
   nwcUnreachable: 'ウォレットのリレーに届きませんでした。通信を確かめて、もう一度保存してください',
   nwcSaveFailed: 'この端末に保存できませんでした。保存の空きを作ってから、もう一度お試しください',
   nwcForgotten: 'この端末からウォレットの接続を外しました',
-  dmNoInbox: 'この相手はまだ受け取りの設定をしていません',
-  dmLookupFailed: '相手の受け取りの設定を読めませんでした。通信を確かめて、開き直してください',
-  dmTooLong: 'メッセージが長すぎます。短くしてください',
-  dmFailed: '送信できませんでした。もう一度お試しください',
-  dmCancelled: 'Face ID の確認が取り消されたので、送っていません',
 });
 
 // 入力欄の文字。公開される情報なので状態には入れず、入力のたびに覚えるだけ（入力のたびに組み直さない）
@@ -65,9 +59,6 @@ let zapComment = '';
 let nwcDraft = '';
 // 送りの番号。閉じたり、新しく送ったりしたら進め、古い送りの結果は画面に出さない
 let zapRun = 0;
-// メッセージの本文（入力のたびに覚えるだけ）と、送り・読み込みの番号（閉じたら進め、古い結果は画面に出さない）
-let dmText = '';
-let dmRun = 0;
 // ウォレットの確かめの番号。閉じたり、開き直したりしたら進め、古い確かめの結果は保存しない
 let walletRun = 0;
 let profileEditing = false; // マイカードの編集のページを開いている（#/me/edit。離れたら閉じる）
@@ -156,8 +147,6 @@ export function closeWrite() {
   zapComment = '';
   nwcDraft = '';
   zapRun += 1;
-  dmText = '';
-  dmRun += 1;
   walletRun += 1;
   stopScan();
   const current = writeNow();
@@ -672,79 +661,6 @@ async function payZap({ recipient, lud16, sats, comment, sender, path, nwcUri, u
     signEvent: (template) => unlocked.then(() => passkey.signWithCurrentKey(template)),
     pay,
   });
-}
-
-// 連絡先カードのメッセージ（issue #20）。シートを開き、相手の受信用のリレー（kind:10050）を読む（読むだけ）。
-// 受信用のリレーがない人には送らない（「メッセージ」の flow.relays と同じ）
-export function openMessage(pubkey) {
-  if (!getState().me || !pubkey) return;
-  dmText = '';
-  const run = ++dmRun;
-  patchWrite({ ...CLOSED, sheet: 'message', pubkey, dm: { inbox: 'loading', sending: false } });
-  fetchInbox(pubkey, { query: queryRelays }).then(
-    (relays) => {
-      if (run !== dmRun) return;
-      const inbox = relays.length ? 'ok' : 'none';
-      patchWrite({ dm: { ...writeNow().dm, inbox }, notice: inbox === 'none' ? TEXT.dmNoInbox : '' });
-    },
-    () => {
-      if (run !== dmRun) return;
-      patchWrite({ dm: { ...writeNow().dm, inbox: 'none' }, notice: TEXT.dmLookupFailed });
-    },
-  );
-}
-
-export const messageText = () => dmText;
-export function setMessageText(text) {
-  dmText = String(text ?? '');
-}
-
-// 送る。送るたびに Face ID で確認する（Zap と同じ。前の確認の60秒のキャッシュは先に消す）。
-// 送れたらシートを閉じる。送れなかったら本文を残して1文を出す（自動では送り直さない）
-export function submitMessage() {
-  const { me } = getState();
-  const current = writeNow();
-  if (!me || current.sheet !== 'message' || current.dm?.sending || current.dm?.inbox !== 'ok') return;
-  const problem = messageProblem(dmText);
-  if (problem === 'empty') return 'empty';
-  if (problem === 'too-long') {
-    patchWrite({ notice: TEXT.dmTooLong });
-    return;
-  }
-  const run = ++dmRun;
-  const text = dmText;
-  passkey.clearKeyCache();
-  const unlocked = unlockSafely();
-  patchWrite({ dm: { ...current.dm, sending: true }, notice: '' });
-  sendDirectMessage({
-    me: me.pubkey,
-    peer: current.pubkey,
-    text,
-    deps: {
-      query: queryRelays,
-      publish: publishEvent,
-      encryptForMe: (peer, plaintext) => unlocked.then(() => passkey.encryptWithCurrentKey(peer, plaintext)),
-      signAsMe: (template) => unlocked.then(() => passkey.signWithCurrentKey(template)),
-    },
-  }).then(
-    (result) => {
-      if (run !== dmRun) return;
-      if (result.status === 'sent') {
-        closeWrite();
-        return;
-      }
-      const noInbox = result.status === 'no-inbox';
-      patchWrite({
-        dm: { ...writeNow().dm, sending: false, inbox: noInbox ? 'none' : 'ok' },
-        notice: noInbox ? TEXT.dmNoInbox : TEXT.dmFailed,
-      });
-    },
-    (error) => {
-      if (run !== dmRun) return;
-      const cancelled = error?.name === 'NotAllowedError' || error?.name === 'AbortError';
-      patchWrite({ dm: { ...writeNow().dm, sending: false }, notice: cancelled ? TEXT.dmCancelled : TEXT.dmFailed });
-    },
-  );
 }
 
 export async function copyInvoice() {
