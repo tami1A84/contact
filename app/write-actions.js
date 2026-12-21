@@ -606,13 +606,12 @@ export function submitZap() {
     patchWrite({ notice: TEXT.noLightning });
     return;
   }
-  // 金額は、Face ID の前に確かめる（数でなければ、送らずに知らせる）
+  // 金額は、Face ID の前に確かめる。数でなければ、送らずに 'amount' を返す（文は出さず、金額の欄へ戻す。画面は write-sheets.js）
   let sats;
   try {
     sats = parseSatsInput(zapAmount);
-  } catch (error) {
-    patchWrite({ notice: zapFailureText(error) });
-    return;
+  } catch {
+    return 'amount';
   }
   const run = ++zapRun;
   const nwcUri = loadNwcUri(me.pubkey);

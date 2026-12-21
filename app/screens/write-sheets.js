@@ -323,15 +323,19 @@ function zapSheet({ name, notice: message, zap }) {
   }
   return zapSheetOf(busy,
     title(`${name} に Zap`),
-    para('送るたびに Face ID で確認します。'),
     amountField({ busy }),
     commentField({ busy }),
     notice(message),
     actionsRow(
-      button({ label: busy ? '送信中…' : '送る', primary: true, disabled: busy, onclick: actions.submitZap }),
+      button({ label: busy ? '送信中…' : '送る', primary: true, disabled: busy, onclick: sendZapFromSheet }),
       button({ label: 'やめる', disabled: busy, onclick: actions.closeWrite }),
     ),
   );
+}
+
+// 送る。金額が数でなければ、文は出さずに金額の欄へ戻す（説明文は置かない）。
+function sendZapFromSheet() {
+  if (actions.submitZap() === 'amount') document.querySelector('input[aria-label="金額（sats）"]')?.focus();
 }
 
 // 金額（sats）の欄。既定の金額は置かず、空で始める。数字の入力（iPhone では数字のキーボード）。入力のたびに覚えるだけ（組み直さない）

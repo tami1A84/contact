@@ -348,7 +348,7 @@ test('Zap：送っている間は、Escape でシートを閉じられない。�
 });
 
 
-test('Zap：金額は空で始まる（既定の金額はない）。数字でない・0 以下は、Face ID も請求も出さずに知らせる。全角の数字は受ける', async ({ page, context }, testInfo) => {
+test('Zap：金額は空で始まる（既定の金額はない）。送る画面に説明文は置かない。数字でない・0 以下は、Face ID も請求も出さず、文は出さずに金額の欄へ戻す。全角の数字は受ける', async ({ page, context }, testInfo) => {
   const lightning = [];
   await routeLightning(page, lightning);
   const { errors, faceIds } = await start(page, context);
@@ -359,12 +359,17 @@ test('Zap：金額は空で始まる（既定の金額はない）。数字で�
   // 金額の欄は空で、金額のボタンはない
   await expect(amountOf(sheet)).toHaveValue('');
   await expect(sheet.getByRole('button', { name: /sats$/ })).toHaveCount(0);
+  // 説明文は置かない（送るたびの一文も、金額の一文も出さない）
+  await expect(sheet).not.toContainText('送るたびに');
+  await sheet.screenshot({ path: testInfo.outputPath('08-zap-sheet-initial.png') });
 
   const before = faceIds();
   for (const text of ['', '0', '1.5', '-5', '12円']) {
     await amountOf(sheet).fill(text);
     await sheet.getByRole('button', { name: '送る', exact: true }).click();
-    await expect(sheet.getByRole('status')).toContainText('金額が正しくありません');
+    // 文は出さず、金額の欄へ戻す
+    await expect(amountOf(sheet)).toBeFocused();
+    await expect(sheet.getByRole('status')).toHaveCount(0);
     if (text === '') await sheet.screenshot({ path: testInfo.outputPath('09-zap-amount-empty.png') });
   }
   expect(faceIds() - before).toBe(0);
