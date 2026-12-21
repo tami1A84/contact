@@ -168,22 +168,27 @@ test('ライトニングアドレスのない人の Zap は、押しても画面
 // メッセージは、メッセージ（www.nmessage.xyz）のその人との会話を npub で開く（issue #20）。実際のメッセージには行かず、代わりのページで開く先を確かめる
 test('連絡先カード：メッセージは、メッセージのその人との会話を開く（npub で）', async ({ page }) => {
   const errors = trackErrors(page);
-  await page.route('https://www.nmessage.xyz/**', (route) =>
+  // ほかのアプリは別のタブで開く（連絡先は残す）。新しいタブにも代わりのページを出す
+  await page.context().route('https://www.nmessage.xyz/**', (route) =>
     route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>メッセージ</title><p>代わりのページ</p>' }),
   );
   await open(page, `#/p/${npubFromHex(ALICE.pubkey)}`);
   const target = `https://www.nmessage.xyz/#/c/${npubFromHex(ALICE.pubkey)}`;
   const message = page.getByRole('link', { name: 'メッセージ', exact: true });
   await expect(message).toHaveAttribute('href', target);
-  await message.click();
-  await expect(page).toHaveURL(target);
+  await expect(message).toHaveAttribute('target', '_blank');
+  const before = page.url();
+  const [opened] = await Promise.all([page.waitForEvent('popup'), message.click()]);
+  await expect(opened).toHaveURL(target);
+  await expect(page).toHaveURL(before);
   expect(errors).toEqual([]);
 });
 
 // ノートは Post（www.npost.xyz）のその人のページを開く（issue #23）。実際の Post には行かず、代わりのページで開く先を確かめる
 test('連絡先カード：ノートは Post でその人へのメンションの新規ポストを開く（公開鍵の16進で）。アイコンは Post のもの', async ({ page }) => {
   const errors = trackErrors(page);
-  await page.route('https://www.npost.xyz/**', (route) =>
+  // ほかのアプリは別のタブで開く（連絡先は残す）。新しいタブにも代わりのページを出す
+  await page.context().route('https://www.npost.xyz/**', (route) =>
     route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>Post</title><p>代わりのページ</p>' }),
   );
   await open(page, `#/p/${npubFromHex(ALICE.pubkey)}`);
@@ -191,8 +196,11 @@ test('連絡先カード：ノートは Post でその人へのメンション�
   const note = page.getByRole('link', { name: 'ノート', exact: true });
   await expect(note).toHaveAttribute('href', target);
   expect(await note.locator('img.action__image').evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
-  await note.click();
-  await expect(page).toHaveURL(target);
+  await expect(note).toHaveAttribute('target', '_blank');
+  const before = page.url();
+  const [opened] = await Promise.all([page.waitForEvent('popup'), note.click()]);
+  await expect(opened).toHaveURL(target);
+  await expect(page).toHaveURL(before);
   expect(errors).toEqual([]);
 });
 
