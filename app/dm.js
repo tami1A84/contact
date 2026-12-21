@@ -103,6 +103,8 @@ export async function wrapFor(rumor, recipient, { encryptForMe, signAsMe }) {
 
 // 送る。相手の受信用のリレーで1つでも OK true が返れば sent。相手の受信用のリレーがなければ送らない（no-inbox）。
 // 自分の受信用のリレーがあれば、自分宛ての包みも送る（届かなくても、相手に届けば sent）。
+// 自分宛ての結果は selfCopy に返す：sent（届いた）、failed（どこにも届かなかった）、no-inbox（自分の受信用のリレーがない）。
+// 自分宛てが届かないと、「メッセージ」のアプリにこの会話が出ないので、画面で伝える（write-actions.js）。
 export async function sendDirectMessage({ me, peer, text, deps }) {
   const { query, publish, encryptForMe, signAsMe } = deps;
   if (messageProblem(text)) throw new Error('bad-message');
@@ -111,9 +113,10 @@ export async function sendDirectMessage({ me, peer, text, deps }) {
   const rumor = makeRumor(me, peer, text);
   const toPeer = await wrapFor(rumor, peer, { encryptForMe, signAsMe });
   const toSelf = ownInbox.length ? await wrapFor(rumor, me, { encryptForMe, signAsMe }) : null;
-  const [peerResult] = await Promise.all([
+  const [peerResult, selfResult] = await Promise.all([
     publish(toPeer, peerInbox),
     toSelf ? publish(toSelf, ownInbox) : Promise.resolve(null),
   ]);
-  return { status: peerResult.accepted.length > 0 ? 'sent' : 'failed' };
+  const selfCopy = !toSelf ? 'no-inbox' : selfResult.accepted.length > 0 ? 'sent' : 'failed';
+  return { status: peerResult.accepted.length > 0 ? 'sent' : 'failed', selfCopy };
 }

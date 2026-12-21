@@ -381,7 +381,8 @@ function invoiceField(invoice) {
 // 会話の続きは「メッセージ」で読む（下の「メッセージで開く」）。
 function messageSheet({ name, pubkey, notice: message, dm }) {
   const busy = Boolean(dm?.sending);
-  const canSend = dm?.inbox === 'ok';
+  const sent = Boolean(dm?.sent);
+  const canSend = dm?.inbox === 'ok' && !sent;
   const href = messageThreadUrl(pubkey);
   return zapSheetOf(busy,
     title(`${name} にメッセージ`),
@@ -392,7 +393,7 @@ function messageSheet({ name, pubkey, notice: message, dm }) {
         ? button({ label: busy ? '送信中…' : '送信', primary: true, disabled: busy, onclick: sendMessageFromSheet })
         : null,
       href ? el('a', { class: 'button button--text', href, text: 'メッセージで開く' }) : null,
-      button({ label: 'やめる', disabled: busy, onclick: actions.closeWrite }),
+      button({ label: sent ? '閉じる' : 'やめる', disabled: busy, onclick: actions.closeWrite }),
     ),
   );
 }

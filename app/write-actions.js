@@ -50,6 +50,8 @@ const TEXT = Object.freeze({
   dmTooLong: 'メッセージが長すぎます。短くしてください',
   dmFailed: '送信できませんでした。もう一度お試しください',
   dmCancelled: 'Face ID の確認が取り消されたので、送っていません',
+  dmSentNoOwnInbox: '送りました。ご自身の受信用のリレーがないので、メッセージのアプリにはこの会話が出ません',
+  dmSentSelfFailed: '送りました。ご自身の受信用のリレーに届かなかったので、メッセージのアプリにはこの会話が出ないことがあります',
 });
 
 // 入力欄の文字。公開される情報なので状態には入れず、入力のたびに覚えるだけ（入力のたびに組み直さない）
@@ -704,7 +706,7 @@ export function setMessageText(text) {
 export function submitMessage() {
   const { me } = getState();
   const current = writeNow();
-  if (!me || current.sheet !== 'message' || current.dm?.sending || current.dm?.inbox !== 'ok') return;
+  if (!me || current.sheet !== 'message' || current.dm?.sending || current.dm?.sent || current.dm?.inbox !== 'ok') return;
   const problem = messageProblem(dmText);
   if (problem === 'empty') return 'empty';
   if (problem === 'too-long') {
@@ -730,7 +732,16 @@ export function submitMessage() {
     (result) => {
       if (run !== dmRun) return;
       if (result.status === 'sent') {
-        closeWrite();
+        // 自分宛ても届いたら閉じる。届かなかったときは、メッセージのアプリに出ないことを伝える（本文は消す）
+        if (result.selfCopy === 'sent') {
+          closeWrite();
+          return;
+        }
+        dmText = '';
+        patchWrite({
+          dm: { ...writeNow().dm, sending: false, sent: true },
+          notice: result.selfCopy === 'no-inbox' ? TEXT.dmSentNoOwnInbox : TEXT.dmSentSelfFailed,
+        });
         return;
       }
       const noInbox = result.status === 'no-inbox';

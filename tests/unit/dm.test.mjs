@@ -113,6 +113,7 @@ test('送る：相手の受信用のリレーへ相手宛て、自分の受信�
   const relays = fakeRelays({ peerInbox: ['wss://peer.example'], ownInbox: ['wss://mine.example'] });
   const result = await sendDirectMessage({ me: ME, peer: PEER, text: 'こんにちは', deps: relays.deps });
   assert.equal(result.status, 'sent');
+  assert.equal(result.selfCopy, 'sent');
   assert.equal(relays.published.length, 2);
   const [toPeer, toSelf] = relays.published;
   assert.deepEqual(toPeer.relays, ['wss://peer.example/']);
@@ -130,10 +131,11 @@ test('相手が受け取りの設定をしていなければ、何も送らな�
   assert.equal(relays.published.length, 0);
 });
 
-test('自分の受信用のリレーがなければ、相手宛てだけを送る', async () => {
+test('自分の受信用のリレーがなければ、相手宛てだけを送り、自分宛ては no-inbox と返す', async () => {
   const relays = fakeRelays({ peerInbox: ['wss://peer.example'], ownInbox: null });
   const result = await sendDirectMessage({ me: ME, peer: PEER, text: 'こんにちは', deps: relays.deps });
   assert.equal(result.status, 'sent');
+  assert.equal(result.selfCopy, 'no-inbox');
   assert.equal(relays.published.length, 1);
 });
 
@@ -141,4 +143,14 @@ test('相手のどのリレーも受け取らなければ failed', async () => {
   const relays = fakeRelays({ peerInbox: ['wss://peer.example'], ownInbox: null, accept: false });
   const result = await sendDirectMessage({ me: ME, peer: PEER, text: 'こんにちは', deps: relays.deps });
   assert.equal(result.status, 'failed');
+});
+
+test('自分の受信用のリレーが自分宛てを受け取らなければ、selfCopy は failed（相手に届けば sent）', async () => {
+  const relays = fakeRelays({ peerInbox: ['wss://peer.example'], ownInbox: ['wss://mine.example'] });
+  const publish = relays.deps.publish;
+  relays.deps.publish = async (event, urls) =>
+    urls[0] === 'wss://mine.example/' ? { accepted: [], rejected: [{ url: urls[0], message: 'no' }] } : publish(event, urls);
+  const result = await sendDirectMessage({ me: ME, peer: PEER, text: 'こんにちは', deps: relays.deps });
+  assert.equal(result.status, 'sent');
+  assert.equal(result.selfCopy, 'failed');
 });
