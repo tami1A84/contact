@@ -1,5 +1,5 @@
 // 連絡先カード（1人の詳細）とマイカード（pattern.contact-card）
-// 上に並ぶアクションボタンのうち、メッセージは見た目だけ（機能は付けない）。Zap は、ライトニングアドレスのある人にアプリの中で送る（issue #21。送る画面は write-sheets.js の zapSheet）。ノートは Post のその人のページを開く（issue #23。app/post-link.js）。
+// 上に並ぶアクションボタン：メッセージは、メッセージ（www.nmessage.xyz）のその人との会話を開く（issue #20。app/message-link.js）。Zap は、ライトニングアドレスのある人にアプリの中で送る（issue #21。送る画面は write-sheets.js の zapSheet）。ノートは Post のその人のページを開く（issue #23。app/post-link.js）。
 // 「共有」は、マイカードと連絡先カードで違う：
 //   マイカードは、追加のリンク（開くと Nostr ID の追加の画面が出る。app/add-link.js）を共有シートに渡す（使えないときはコピー。app/share.js）。
 //   連絡先カードは、共有シートを使わず、Nostr ID（npub）の文字列をコピーするだけ（オーナーの依頼、issue #22）。
@@ -10,6 +10,7 @@ import { avatar, glassCapsule, glassCircle, nav } from '../components.js';
 import { cleanBody, cleanLine, displayName, httpsUrl, nip05Parts, npubOf, shortNpub } from '../format.js';
 import { addLinkFor } from '../add-link.js';
 import { copyText, shareOrCopy } from '../share.js';
+import { messageAction } from '../message-link.js';
 import { noteAction } from '../post-link.js';
 import { openAdd, openMenu, openMyQr, openProfileEdit, openRemove, openZap } from '../write-actions.js';
 
@@ -52,10 +53,10 @@ function myActions(npub) {
 // ノートのアイコンは Post のアプリアイコン（issue #23）。白黒の決まりの例外（foundation.color）
 const POST_ICON = './icons/post-icon.png';
 
-// 連絡先カードのアクション：メッセージは見た目だけ。Zap は送る画面を開く。共有は npub をコピーする。ノートは Post のその人のページを開く
+// 連絡先カードのアクション：メッセージはメッセージのその人との会話を開く。Zap は送る画面を開く。共有は npub をコピーする。ノートは Post のその人のページを開く
 function contactActions(npub, pubkey) {
   return [
-    { label: 'メッセージ', icon: 'msg' },
+    { label: 'メッセージ', icon: 'msg', ...messageAction(pubkey) },
     { label: 'Zap', icon: 'bitcoin', needsLightning: true, onClick: () => openZap(pubkey) },
     { label: SHARE_LABEL, icon: 'share', notice: true, onClick: (noticeEl) => copyContactNpub(npub, noticeEl) },
     { label: 'ノート', ...noteAction(pubkey), image: POST_ICON },
