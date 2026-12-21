@@ -14,7 +14,7 @@ import { copyText, shareOrCopy } from '../share.js';
 // うまくいかないため）。戻すときは、下の import と contactActions の2行のコメントを外す
 // import { messageAction } from '../message-link.js';
 // import { noteAction } from '../post-link.js';
-import { openAdd, openMenu, openMyQr, openProfileEdit, openRemove, openZap } from '../write-actions.js';
+import { openAdd, openMenu, openMyQr, openProfileEdit, openZap } from '../write-actions.js';
 
 // 共有の結果（コピーしました など）は、ボタンの下に重ねて短く出す（トーストは使わない。ガイド：platform.safari）。
 // 並びを動かさないよう、ボタンの下に重ねる（app.css の .action__notice）
@@ -230,14 +230,6 @@ export function cardScreen(state, { profile, isMe, backHref }) {
           ? el('button', { class: 'button button--primary', type: 'button', onclick: () => openAdd(profile.pubkey) }, '連絡先に追加')
           : null,
         el('section', { class: 'fields' }, ...fieldsFor(state, profile, npub, isMe)),
-        // 連絡先に入っている人には、最後に「連絡先から削除」（確認を経てから書く）
-        isContact
-          ? el(
-              'button',
-              { class: 'button button--text button--destructive', type: 'button', onclick: () => openRemove(profile.pubkey) },
-              '連絡先から削除',
-            )
-          : null,
       ),
     ],
   };
