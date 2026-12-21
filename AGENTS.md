@@ -36,6 +36,7 @@ npx @design-intelligence/ghost pull <当てはまるID…>
 - 実機（iPhone 12 mini など）で見るときは `npm run serve:lan` を使う（同じ Wi-Fi から `http://<このPCのIP>:4180/`）。http なので Service Worker とホーム画面への追加は動かない。表示と操作の確認だけに使う。
 - パスキーは https か localhost でだけ動く（IPアドレスの場所では作れない）。`npm run serve:lan` の http では、初回の画面が「https でつないだときだけ使えます」と出す。実機でパスキーを確かめるには https の場所が要る（場所を決めるのはオーナー）。
 - 新しいパスキーを作ってよいのは、本番のドメイン（`app/origin.js` の `PRODUCTION_HOST`）と localhost だけ（オーナーの決定、2026-12-19）。ほかの場所では作らず、何も出さない（オーナーの依頼、2026-12-19）。rpId は今のホスト名のまま。
+- atwig.xyz への引っ越し（オーナーの決定、2026-12-21、issue #20）：4つのアプリを contact・message・post・relay の .atwig.xyz にまとめる。`contact.atwig.xyz` で動くときだけ、rpId を `atwig.xyz`（4つで共通のパスキー）にし、パスキーを作ってよい場所にも入れる。ほかのアプリへのリンク（メッセージ・ノート）と追加のリンクも atwig.xyz のサブドメインに向ける（`app/origin.js` の `appOrigin`）。今のドメインでの動きは変えない。今のドメインで作ったパスキーは atwig.xyz では使えないので、移るときは秘密鍵を書き出して取り込む。
 - パスキーの流れは `app/passkey.js`（SDKの操作）と `app/signin.js`（画面の状態）に分ける。起動時の確認は `isPrfSupported()` を使わない。パスキーが1つもない端末では false になり、新しく始める人を止めてしまう。代わりに `getClientCapabilities()` で見て、PRF の不足は作る・開くときに伝える。
 - パスキーの e2e（`tests/e2e/passkey.spec.mjs`）は Chromium の仮想の認証器（CDP の WebAuthn）で動かす。baseURL は `http://localhost:4173`（127.0.0.1 では WebAuthn が使えない）。
 - シートは `<dialog>` と `showModal()` で作る（`components.js` の `sheet()`。開くのは `main.js` の `openSheets()`）。

@@ -1,13 +1,13 @@
 // 連絡先に追加するリンク。開くと、その Nostr ID を入れた追加の画面が出る。書き込みは、「追加」を押したときだけ。
-// リンクは本番のドメインを使う（どこで作っても、同じリンクになる）。
+// リンクは本番のドメインを使う（どこで作っても、同じリンクになる）。atwig.xyz で動くときは contact.atwig.xyz（app/origin.js）。
 // 鍵がないときに開いたリンクは、同じタブの中だけ覚えておき、鍵ができたときに開く（sessionStorage。Safari のタブとホーム画面のアプリは、保存先が別）。
-import { PRODUCTION_HOST } from './origin.js';
+import { appOrigin } from './origin.js';
 import { personKeyFrom } from './person-key.js';
 
 const PENDING_KEY = 'contacts.pending-add';
 
-export function addLinkFor(npub) {
-  return `https://${PRODUCTION_HOST}/#/add/${npub}`;
+export function addLinkFor(npub, hostname) {
+  return `${appOrigin('contact', hostname)}/#/add/${npub}`;
 }
 
 // 覚える。Nostr ID として読めないものは覚えず、覚えていたものも消す
