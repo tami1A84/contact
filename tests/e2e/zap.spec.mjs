@@ -158,10 +158,10 @@ test('Zap：NWC で払う。依頼は署名して相手の読み先へ、払い�
 
   const before = faceIds();
   await sheet.getByRole('button', { name: '送る', exact: true }).click();
-  await expect(sheet.getByRole('heading', { name: 'Alice Example に送りました' })).toBeVisible();
-  await expect(sheet).toContainText('250 sats を送りました。');
+  // 払えたら、シートは閉じる（「送りました」の画面は出さない）
+  await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 15000 });
   expect(faceIds() - before).toBe(1);
-  await sheet.screenshot({ path: testInfo.outputPath('04-zap-sent.png') });
+  await page.screenshot({ path: testInfo.outputPath('04-zap-sent.png') });
 
   // 依頼（kind 9734）は、署名が正しく、相手・金額・読み先・ひとことが入っている
   expect(lightning).toHaveLength(1);
@@ -215,13 +215,12 @@ test('Zap：NIP-44 だけのウォレットでも払える。案内（kind 13194
   const sheet = page.getByRole('dialog');
   await amountOf(sheet).fill('250');
   await sheet.getByRole('button', { name: '送る', exact: true }).click();
-  // 成功か、失敗の知らせ（返事がない、など）が出るまで待つ。失敗なら、その画面を残してから落ちる
-  const sent = sheet.getByRole('heading', { name: 'Alice Example に送りました' });
-  const failed = sheet.getByRole('status').filter({ hasText: 'ウォレットから返事がありません' });
-  await expect(sent.or(failed)).toBeVisible({ timeout: 90_000 });
-  await sheet.screenshot({ path: testInfo.outputPath('07-zap-nip44-wallet.png') });
-  await expect(sent).toBeVisible();
-  await expect(sheet).toContainText('250 sats を送りました。');
+  // 払えたら、シートは閉じる。返事がないときは知らせを出して残るので、その画面を撮ってから落ちる
+  await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 90_000 }).catch(async (error) => {
+    await sheet.screenshot({ path: testInfo.outputPath('07-zap-nip44-wallet-failed.png') });
+    throw error;
+  });
+  await page.screenshot({ path: testInfo.outputPath('07-zap-nip44-closed.png') });
   // 依頼は NIP-44 で、encryption タグつき。払ったのは、ウォレットが開けた請求書だけ
   expect(wallet.requests).toHaveLength(1);
   expect(wallet.requests[0].tags).toContainEqual(['encryption', 'nip44_v2']);
@@ -291,13 +290,14 @@ test('Zap：ブラウザのウォレット（WebLN）で払う。続けて送っ
   for (const [round, sats] of [[1, 250], [2, 1200]]) {
     await page.getByRole('button', { name: 'Zap', exact: true }).click();
     const sheet = page.getByRole('dialog');
+    // 開き直すと、金額は空で始まる（前の金額は引き継がない）
+    await expect(amountOf(sheet)).toHaveValue('');
     await amountOf(sheet).fill(String(sats));
     const before = faceIds();
     await sheet.getByRole('button', { name: '送る', exact: true }).click();
-    await expect(sheet.getByRole('heading', { name: 'Alice Example に送りました' })).toBeVisible();
+    // 払えたら、シートは閉じる
+    await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 15000 });
     expect(faceIds() - before, `送る ${round} 回目`).toBe(1);
-    await sheet.getByRole('button', { name: '閉じる', exact: true }).click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
   }
   expect(await page.evaluate(() => window.__weblnPaid)).toEqual([INVOICE, INVOICE]);
   expect(lightning).toHaveLength(2);
@@ -326,7 +326,7 @@ test('Zap：ウォレットが断ったときは、理由と次にすること�
   expect(errors).toEqual([]);
 });
 
-test('Zap：送っている間は、Escape でシートを閉じられない。払いの結果は、このシートで見届けられる', async ({ page, context }) => {
+test('Zap：送っている間は、Escape でシートを閉じられない。払えたら、シートは閉じる', async ({ page, context }) => {
   const wallet = nwcWallet({ walletSecret: WALLET_SECRET, preimage: PREIMAGE, delayMs: 1500 });
   const lightning = [];
   await routeLightning(page, lightning);
@@ -342,7 +342,8 @@ test('Zap：送っている間は、Escape でシートを閉じられない。�
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(1);
   await expect(sheet.getByRole('button', { name: '送信中…', exact: true })).toBeVisible();
-  await expect(sheet.getByRole('heading', { name: 'Alice Example に送りました' })).toBeVisible({ timeout: 15000 });
+  // 払えたら、シートは閉じる
+  await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 15000 });
   expect(wallet.paid).toHaveLength(1);
   expect(errors).toEqual([]);
 });

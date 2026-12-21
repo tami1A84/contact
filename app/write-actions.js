@@ -581,7 +581,7 @@ export function openZap(pubkey) {
   zapAmount = '';
   zapComment = '';
   zapRun += 1;
-  patchWrite({ ...CLOSED, sheet: 'zap', pubkey, zap: { sats: null, sending: false, invoice: '', paid: false } });
+  patchWrite({ ...CLOSED, sheet: 'zap', pubkey, zap: { sats: null, sending: false, invoice: '' } });
 }
 
 // 金額（sats）は、入力のたびに覚えるだけ（組み直さない）。送るときに数にして確かめる
@@ -600,7 +600,7 @@ export function setZapComment(text) {
 export function submitZap() {
   const { me } = getState();
   const current = writeNow();
-  if (!me || current.sheet !== 'zap' || current.zap.sending || current.zap.paid || current.zap.invoice) return;
+  if (!me || current.sheet !== 'zap' || current.zap.sending || current.zap.invoice) return;
   const lud16 = cleanLine(knownPeople(getState()).get(current.pubkey)?.lud16, 254);
   if (!lud16) {
     patchWrite({ notice: TEXT.noLightning });
@@ -631,8 +631,12 @@ export function submitZap() {
   }).then(
     (result) => {
       if (run !== zapRun) return;
-      const zap = { ...writeNow().zap, sending: false };
-      patchWrite({ zap: result.paid ? { ...zap, paid: true } : { ...zap, invoice: result.invoice } });
+      // 払えたら、シートを閉じる（「送りました」の画面は出さない。オーナーの指示、2026-12-21 18:09 JST）
+      if (result.paid) {
+        closeWrite();
+        return;
+      }
+      patchWrite({ zap: { ...writeNow().zap, sending: false, invoice: result.invoice } });
     },
     (error) => {
       if (run !== zapRun) return;

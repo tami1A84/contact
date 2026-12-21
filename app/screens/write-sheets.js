@@ -301,14 +301,6 @@ function zapSheetOf(busy, ...children) {
 function zapSheet({ name, notice: message, zap }) {
   const sats = zap?.sats;
   const busy = Boolean(zap?.sending);
-  if (zap?.paid) {
-    return zapSheetOf(busy,
-      title(`${name} に送りました`),
-      para(`${sats} sats を送りました。`),
-      notice(message),
-      actionsRow(button({ label: '閉じる', primary: true, onclick: actions.closeWrite })),
-    );
-  }
   if (zap?.invoice) {
     return zapSheetOf(busy,
       title(`${name} への請求書`),
