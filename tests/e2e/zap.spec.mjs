@@ -364,7 +364,7 @@ test('Zap：金額は空で始まる（既定の金額はない）。数字で�
   for (const text of ['', '0', '1.5', '-5', '12円']) {
     await amountOf(sheet).fill(text);
     await sheet.getByRole('button', { name: '送る', exact: true }).click();
-    await expect(sheet.getByRole('status')).toContainText('金額は、1 以上の整数（sats）で入れてください');
+    await expect(sheet.getByRole('status')).toContainText('金額が正しくありません');
     if (text === '') await sheet.screenshot({ path: testInfo.outputPath('09-zap-amount-empty.png') });
   }
   expect(faceIds() - before).toBe(0);

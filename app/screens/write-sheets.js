@@ -323,7 +323,7 @@ function zapSheet({ name, notice: message, zap }) {
   }
   return zapSheetOf(busy,
     title(`${name} に Zap`),
-    para('金額を入れて、送るを押してください。送るたびに Face ID で確認します。'),
+    para('送るたびに Face ID で確認します。'),
     amountField({ busy }),
     commentField({ busy }),
     notice(message),

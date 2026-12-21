@@ -96,7 +96,7 @@ export async function sendZap({
 // 失敗の理由を、画面に出す文にする。facts と、次にできること。秘密や内部の詳しい値は出さない。
 const FAILURE_TEXT = Object.freeze({
   'confirm-cancelled': 'Face ID の確認が取り消されたので、送っていません。',
-  'bad-amount': '金額は、1 以上の整数（sats）で入れてください。',
+  'bad-amount': '金額が正しくありません。',
   'amount-range': 'この人が受け取れる金額の外です。別の金額を入れてください。',
   'bad-range': 'この人の金額の範囲を読めませんでした。少し待ってから、もう一度お試しください。',
   'bad-address': 'ライトニングアドレスの形が正しくありません。マイカードの情報を確かめてください。',
