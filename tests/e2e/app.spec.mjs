@@ -62,20 +62,30 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
-test('初回は「パスキーで始める」「パスキーでログイン」「既存のキーではじめる」を出す', async ({ page }) => {
+test('初回は、アイコンと名前、「パスキーで始める」「既存のキーではじめる」の2つだけを出す（4つのアプリで共通）', async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: '連絡先', level: 1 })).toBeVisible();
   await expect(page.getByRole('button', { name: 'パスキーで始める' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'パスキーでログイン' })).toBeVisible();
   await expect(page.getByRole('button', { name: '既存のキーではじめる' })).toBeVisible();
+  await expect(page.locator('.welcome button')).toHaveCount(2);
+  await expect(page.locator('.welcome__icon')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('「既存のキーではじめる」のシート：パスキーでサインイン、バックアップのファイルで入る、秘密鍵を取り込む', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '既存のキーではじめる' }).click();
+  const dialog = page.getByRole('dialog', { name: '既存のキーではじめる' });
+  for (const name of ['パスキーでサインイン', 'バックアップのファイルで入る', '秘密鍵を取り込む', 'やめる']) {
+    await expect(dialog.getByRole('button', { name, exact: true })).toBeVisible();
+  }
 });
 
 test('初回の文字は本文と同じ色（朱の文字にしない）', async ({ page }) => {
   await page.goto('/');
   const bodyColor = await page.evaluate(() => getComputedStyle(document.body).color);
-  for (const name of ['パスキーで始める', 'パスキーでログイン', '既存のキーではじめる']) {
+  for (const name of ['パスキーで始める', '既存のキーではじめる']) {
     const color = await page.getByRole('button', { name, exact: true }).evaluate((node) => getComputedStyle(node).color);
     expect(color, name).toBe(bodyColor);
   }

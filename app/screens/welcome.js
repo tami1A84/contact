@@ -1,5 +1,7 @@
-// 初回の画面：アプリ名、主ボタン「パスキーで始める」、テキストボタン「パスキーでログイン」「既存のキーではじめる」（flow.passkey-signin）。
-// 「既存のキーではじめる」は、鍵とセキュリティと同じ取り込みのシートを開く（オーナーの依頼、2026-12-19）
+// 初回の画面：アプリアイコン、アプリ名、主ボタン「パスキーで始める」、テキストボタン「既存のキーではじめる」（flow.passkey-signin）。
+// 形・ボタンの順・言葉は、@twig の4つのアプリで共通（flow.passkey-signin の「4つのアプリで共通」）。
+// 「既存のキーではじめる」のシート：「パスキーでサインイン」「バックアップのファイルで入る」「秘密鍵を取り込む」。
+// 「秘密鍵を取り込む」は、鍵とセキュリティと同じ取り込みのシートを開く（オーナーの依頼、2026-12-19）
 import { el, icon } from '../dom.js';
 import { avatar, sheet } from '../components.js';
 import { cleanLine, displayName } from '../format.js';
@@ -9,6 +11,8 @@ import {
   askToOpen,
   chooseAccount,
   dismiss,
+  enterWithBackup,
+  importFromWelcome,
   openUnknown,
   restoreFromBackup,
   signInWithPasskey,
@@ -17,12 +21,49 @@ import {
 } from '../signin.js';
 
 const UNAVAILABLE = { unsupported: TEXT.unsupported, insecure: TEXT.insecure };
-const DERIVE_NOTE = '以前、別の鍵を取り込んで使っていた場合は、別のアカウントになります';
+// シートの見出しは、どの段でも「既存のキーではじめる」（4つのアプリで同じ）
+const SHEET_TITLE = '既存のキーではじめる';
+
+const sheetNotice = (notice) => (notice ? el('p', { class: 'sheet__notice', role: 'status', text: notice }) : null);
+
+// 隠したファイル入力。ボタンから開く
+function filePicker(onFile) {
+  return el('input', {
+    type: 'file',
+    accept: 'application/json,.json',
+    hidden: true,
+    onchange: (event) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (file) onFile(file);
+    },
+  });
+}
+
+// 「既存のキーではじめる」：パスキーでサインイン、バックアップのファイルで入る、秘密鍵を取り込む
+function existingSheet(busy, notice) {
+  const fileInput = filePicker(enterWithBackup);
+  return sheet(
+    { labelledBy: 'sheet-title', oncancel: dismiss },
+    el('h2', { id: 'sheet-title', class: 'sheet__title', text: SHEET_TITLE }),
+    sheetNotice(notice),
+    el(
+      'div',
+      { class: 'sheet__actions' },
+      el('button', { class: 'button button--primary', type: 'button', disabled: busy, onclick: signInWithPasskey, text: 'パスキーでサインイン' }),
+      el('button', { class: 'button button--text', type: 'button', disabled: busy, onclick: () => fileInput.click(), text: 'バックアップのファイルで入る' }),
+      fileInput,
+      el('button', { class: 'button button--text', type: 'button', disabled: busy, onclick: importFromWelcome, text: '秘密鍵を取り込む' }),
+      el('button', { class: 'button button--text', type: 'button', onclick: dismiss, text: 'やめる' }),
+    ),
+  );
+}
 
 function ambiguousSheet(choice, busy) {
   return sheet(
     { labelledBy: 'sheet-title', oncancel: dismiss },
-    el('h2', { id: 'sheet-title', class: 'sheet__title', text: 'どのアカウントで開きますか' }),
+    el('h2', { id: 'sheet-title', class: 'sheet__title', text: SHEET_TITLE }),
+    el('p', { class: 'sheet__text', text: 'アカウントを選ぶ' }),
     el(
       'div',
       { class: 'sheet__list' },
@@ -44,42 +85,33 @@ function ambiguousSheet(choice, busy) {
 }
 
 function unknownSheet(choice, busy, notice) {
-  const note = notice ? el('p', { class: 'sheet__notice', role: 'status', text: notice }) : null;
   if (choice.step === 'confirm') {
     return sheet(
       { labelledBy: 'sheet-title', oncancel: dismiss },
-      el('h2', { id: 'sheet-title', class: 'sheet__title', text: 'このパスキーで開きますか' }),
-      el('p', { class: 'sheet__text', text: DERIVE_NOTE }),
-      note,
+      el('h2', { id: 'sheet-title', class: 'sheet__title', text: SHEET_TITLE }),
+      el('p', { class: 'sheet__text', text: TEXT.deriveNote }),
+      sheetNotice(notice),
       el(
         'div',
         { class: 'sheet__actions' },
-        el('button', { class: 'button button--primary', type: 'button', disabled: busy, onclick: openUnknown, text: '開く' }),
+        el('button', { class: 'button button--primary', type: 'button', disabled: busy, onclick: openUnknown, text: '始める' }),
         el('button', { class: 'button button--text', type: 'button', onclick: dismiss, text: 'やめる' }),
       ),
     );
   }
-  // 「バックアップから復元」は、隠したファイル入力を開く
-  const fileInput = el('input', {
-    type: 'file',
-    accept: 'application/json,.json',
-    hidden: true,
-    onchange: (event) => {
-      const file = event.target.files?.[0];
-      event.target.value = '';
-      if (file) restoreFromBackup(file);
-    },
-  });
+  // 「バックアップのファイルを選ぶ」は、隠したファイル入力を開く（このパスキーのバックアップだけ）
+  const fileInput = filePicker(restoreFromBackup);
   return sheet(
     { labelledBy: 'sheet-title', oncancel: dismiss },
-    el('h2', { id: 'sheet-title', class: 'sheet__title', text: 'この端末にはアカウントの情報がありません' }),
-    note,
+    el('h2', { id: 'sheet-title', class: 'sheet__title', text: SHEET_TITLE }),
+    el('p', { class: 'sheet__text', text: TEXT.noKeyInfo }),
+    sheetNotice(notice),
     el(
       'div',
       { class: 'sheet__actions' },
-      el('button', { class: 'button button--primary', type: 'button', disabled: busy, onclick: askToOpen, text: 'このパスキーで開く' }),
-      el('button', { class: 'button button--text', type: 'button', disabled: busy, onclick: () => fileInput.click(), text: 'バックアップから復元' }),
+      el('button', { class: 'button button--primary', type: 'button', disabled: busy, onclick: () => fileInput.click(), text: 'バックアップのファイルを選ぶ' }),
       fileInput,
+      el('button', { class: 'button button--text', type: 'button', disabled: busy, onclick: askToOpen, text: 'このパスキーの鍵で始める' }),
       el('button', { class: 'button button--text', type: 'button', onclick: dismiss, text: 'やめる' }),
     ),
   );
@@ -92,49 +124,49 @@ function keySheet(keys) {
   return null;
 }
 
+function choiceSheet(choice, busy, notice) {
+  if (choice.kind === 'existing') return existingSheet(busy, notice);
+  if (choice.kind === 'ambiguous') return ambiguousSheet(choice, busy);
+  return unknownSheet(choice, busy, notice);
+}
+
 export function welcomeScreen(state) {
   const { signin, keys } = state;
   const unavailable = UNAVAILABLE[signin.support];
-  const sheetNode = signin.choice
-    ? signin.choice.kind === 'ambiguous'
-      ? ambiguousSheet(signin.choice, signin.busy)
-      : unknownSheet(signin.choice, signin.busy, signin.notice)
-    : keySheet(keys);
+  const sheetNode = signin.choice ? choiceSheet(signin.choice, signin.busy, signin.notice) : keySheet(keys);
+  // お知らせ（使えない端末、http）とエラーは、ボタンの上に1行。使えないときは主ボタンを押せなくする
+  const notice = unavailable || (!sheetNode && signin.notice) || '';
   return {
     bodyClass: 'screen screen--plain',
     nodes: [
       el(
         'main',
         { class: 'welcome' },
-        el('h1', { class: 'welcome__title', text: '連絡先' }),
-        unavailable
-          ? el('p', { class: 'welcome__notice', role: 'status', text: unavailable })
-          : el(
-              'div',
-              { class: 'welcome__actions' },
-              el('button', {
-                class: 'button button--primary',
-                type: 'button',
-                disabled: signin.busy,
-                onclick: startWithNewPasskey,
-                text: 'パスキーで始める',
-              }),
-              el('button', {
-                class: 'button button--text',
-                type: 'button',
-                disabled: signin.busy,
-                onclick: signInWithPasskey,
-                text: 'パスキーでログイン',
-              }),
-              el('button', {
-                class: 'button button--text',
-                type: 'button',
-                disabled: signin.busy,
-                onclick: startWithExistingKey,
-                text: '既存のキーではじめる',
-              }),
-              !sheetNode && signin.notice ? el('p', { class: 'welcome__notice', role: 'status', text: signin.notice }) : null,
-            ),
+        el(
+          'div',
+          { class: 'welcome__hero' },
+          el('img', { class: 'welcome__icon', src: 'icons/icon-192.png', alt: '', width: '112', height: '112' }),
+          el('h1', { class: 'welcome__title', text: '連絡先' }),
+        ),
+        el(
+          'div',
+          { class: 'welcome__actions' },
+          notice ? el('p', { class: 'welcome__notice', role: 'status', text: notice }) : null,
+          el('button', {
+            class: 'button button--primary',
+            type: 'button',
+            disabled: signin.busy || Boolean(unavailable),
+            onclick: startWithNewPasskey,
+            text: 'パスキーで始める',
+          }),
+          el('button', {
+            class: 'button button--text',
+            type: 'button',
+            disabled: signin.busy,
+            onclick: startWithExistingKey,
+            text: '既存のキーではじめる',
+          }),
+        ),
         sheetNode,
       ),
     ],
