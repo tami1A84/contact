@@ -10,6 +10,7 @@ import { avatar, glassCapsule, glassCircle, nav } from '../components.js';
 import { cleanBody, cleanLine, displayName, httpsUrl, nip05Parts, npubOf, shortNpub } from '../format.js';
 import { addLinkFor } from '../add-link.js';
 import { copyText, shareOrCopy } from '../share.js';
+import { mayLoadPicture } from '../store.js';
 // メッセージとノートのボタンは、いったん出さない（オーナーの決定、2026-12-21。ほかのアプリとのつながりはネイティブのアプリでないと
 // うまくいかないため）。戻すときは、下の import と contactActions の2行のコメントを外す
 // import { messageAction } from '../message-link.js';
@@ -201,7 +202,8 @@ function endControl(state, profile, isMe) {
 export function cardScreen(state, { profile, isMe, backHref }) {
   const npub = npubOf(profile.pubkey);
   const address = nip05Parts(profile.nip05);
-  const picture = httpsUrl(profile.picture);
+  const photo = isMe || mayLoadPicture(state, profile.pubkey);
+  const picture = photo ? httpsUrl(profile.picture) : null;
   const lightning = cleanLine(profile.lud16, 254);
   // Zap は lud16 があるときだけ押せる（ガイド）。ないときは aria-disabled="true"。ノートは公開鍵の形が合わないときだけ押せない（noteAction）
   const actions = (isMe ? myActions(npub) : contactActions(npub, profile.pubkey)).map((action) => ({
@@ -221,7 +223,7 @@ export function cardScreen(state, { profile, isMe, backHref }) {
       el(
         'main',
         { class: 'card' },
-        avatar(profile, { size: 'card', transition: true }),
+        avatar(profile, { size: 'card', transition: true, photo }),
         el('h1', { class: 'card__name', text: displayName(profile) }),
         address ? el('p', { class: 'card__nip05', text: address.label }) : null,
         el('ul', { class: 'actions' }, actions.map(actionItem)),

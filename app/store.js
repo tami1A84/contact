@@ -34,6 +34,19 @@ export function subscribe(listener) {
 }
 
 // 公開鍵から人を引けるようにする（自分・連絡先・リストの中の人）。ないときは、呼び出し側で公開鍵だけにする
+// 写真を読み込んでよいのは、自分と、連絡先（kind:3）の人だけ。リストにだけいる人など、ほかの人は頭文字の円（foundation.family）。
+// 知らない人の写真を読み込むと、写真のサーバーに「開いた」ことが伝わりうるため
+const contactKeysMemo = new WeakMap();
+export function mayLoadPicture(current, pubkey) {
+  if (current.me && pubkey === current.me.pubkey) return true;
+  let keys = contactKeysMemo.get(current.contacts);
+  if (!keys) {
+    keys = new Set(current.contacts.map((person) => person.pubkey));
+    contactKeysMemo.set(current.contacts, keys);
+  }
+  return keys.has(pubkey);
+}
+
 export function knownPeople(current) {
   const index = new Map();
   for (const profile of [current.me, ...current.contacts, ...current.people]) {

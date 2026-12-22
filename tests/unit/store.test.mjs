@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { knownPeople } from '../../app/store.js';
+import { knownPeople, mayLoadPicture } from '../../app/store.js';
 
 const ME = { pubkey: '1'.repeat(64), display_name: '自分' };
 const FRIEND = { pubkey: '2'.repeat(64), display_name: '友人' };
@@ -22,4 +22,13 @@ test('人を公開鍵で引ける：自分・連絡先・リストの中の人�
 test('自分がまだいないときも、連絡先だけで引ける', () => {
   const index = knownPeople({ me: null, contacts: [FRIEND], people: [] });
   assert.equal(index.get(FRIEND.pubkey), FRIEND);
+});
+
+// 写真：読み込んでよいのは、自分と、連絡先（kind:3）の人だけ（foundation.family）
+test('写真：自分と連絡先の人だけ読み込み、リストにだけいる人は読み込まない', () => {
+  const state = { me: ME, contacts: [FRIEND], people: [FRIEND, MEMBER] };
+  assert.equal(mayLoadPicture(state, ME.pubkey), true);
+  assert.equal(mayLoadPicture(state, FRIEND.pubkey), true);
+  assert.equal(mayLoadPicture(state, MEMBER.pubkey), false);
+  assert.equal(mayLoadPicture({ me: null, contacts: [] }, MEMBER.pubkey), false);
 });

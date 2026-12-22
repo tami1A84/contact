@@ -6,7 +6,8 @@ import { goBack } from './history.js';
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // 写真がないとき（または読み込みに失敗したとき）は、公開鍵から決めた色の円と頭文字
-export function avatar(profile, { size = 'row', transition = false } = {}) {
+// photo が false のとき（知らない人。store.js の mayLoadPicture）は、写真を読み込まず円と頭文字
+export function avatar(profile, { size = 'row', transition = false, photo = true } = {}) {
   const name = displayName(profile);
   const vt = transition && !reduceMotion() ? avatarTransitionName(profile.pubkey) : undefined;
   const fallback = () => {
@@ -19,7 +20,7 @@ export function avatar(profile, { size = 'row', transition = false } = {}) {
     if (vt) node.style.viewTransitionName = vt;
     return node;
   };
-  const picture = httpsUrl(profile.picture);
+  const picture = photo ? httpsUrl(profile.picture) : null;
   if (!picture) return fallback();
   const img = el('img', {
     class: `avatar avatar--${size}`,

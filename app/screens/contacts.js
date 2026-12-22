@@ -2,7 +2,7 @@
 import { el, icon } from '../dom.js';
 import { avatar, glassCircle, homeScreenNotice, nav, syncNote } from '../components.js';
 import { compareNames, cleanLine, displayName, npubOf, SECTION_ORDER, sectionKeyOf } from '../format.js';
-import { knownPeople } from '../store.js';
+import { knownPeople, mayLoadPicture } from '../store.js';
 import { openAdd } from '../write-actions.js';
 
 const SECTION_THRESHOLD = 20;
@@ -31,7 +31,7 @@ function personRow(profile, state) {
   return el(
     'a',
     { class: 'row', href: cardHref(profile) },
-    avatar(profile, { transition: !isMe }),
+    avatar(profile, { transition: !isMe, photo: mayLoadPicture(state, profile.pubkey) }),
     el('span', { class: 'row__title', text: displayName(profile) }),
     isMe ? el('span', { class: 'row__trailing', text: '自分' }) : null,
   );
