@@ -27,12 +27,13 @@ test('この端末の情報がないとき、同じパスキーで同じアカ�
   const first = await startAccount(page);
   await forgetThisDevice(page);
   await page.reload();
-  await page.getByRole('button', { name: 'パスキーでログイン' }).click();
+  await page.getByRole('button', { name: '既存のキーではじめる' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'パスキーでサインイン' }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('この端末にはアカウントの情報がありません');
-  await dialog.getByRole('button', { name: 'このパスキーで開く' }).click();
+  await expect(dialog).toContainText('この端末には、このパスキーの鍵の情報がありません');
+  await dialog.getByRole('button', { name: 'このパスキーの鍵で始める' }).click();
   await expect(dialog).toContainText('以前、別の鍵を取り込んで使っていた場合は、別のアカウントになります');
-  await dialog.getByRole('button', { name: '開く', exact: true }).click();
+  await dialog.getByRole('button', { name: '始める', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'リスト' })).toBeVisible();
   expect((await keyInfoOf(page)).pubkey).toBe(first.pubkey);
   expect(errors).toEqual([]);
@@ -43,9 +44,10 @@ test('バックアップのファイルで戻す。別のパスキーのファ�
   const first = await startAccount(page);
   await forgetThisDevice(page);
   await page.reload();
-  await page.getByRole('button', { name: 'パスキーでログイン' }).click();
+  await page.getByRole('button', { name: '既存のキーではじめる' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'パスキーでサインイン' }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('この端末にはアカウントの情報がありません');
+  await expect(dialog).toContainText('この端末には、このパスキーの鍵の情報がありません');
 
   const other = { ...first, credentialId: 'cd'.repeat(32) };
   await dialog.locator('input[type=file]').setInputFiles({
@@ -53,7 +55,7 @@ test('バックアップのファイルで戻す。別のパスキーのファ�
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(other)),
   });
-  await expect(dialog).toContainText('このバックアップは、このパスキーのものではありません');
+  await expect(dialog).toContainText('このパスキーのバックアップではありません');
 
   await dialog.locator('input[type=file]').setInputFiles({
     name: 'backup.json',
@@ -75,9 +77,10 @@ test('同じパスキーに複数のアカウントがあるときは、選ん�
     localStorage.removeItem('nosskey_keyinfo');
   }, second);
   await page.reload();
-  await page.getByRole('button', { name: 'パスキーでログイン' }).click();
+  await page.getByRole('button', { name: '既存のキーではじめる' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'パスキーでサインイン' }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('どのアカウントで開きますか');
+  await expect(dialog).toContainText('アカウントを選ぶ');
   await dialog.getByRole('button', { name: /別のアカウント/ }).click();
   await expect(page.getByRole('heading', { name: 'リスト' })).toBeVisible();
   expect((await keyInfoOf(page)).pubkey).toBe(hex('e'));
@@ -87,7 +90,7 @@ test('PRFに対応しない端末では、作ろうとしたときに理由を�
   await useAuthenticator(context, page, { hasPrf: false });
   await page.goto('/');
   await page.getByRole('button', { name: 'パスキーで始める' }).click();
-  await expect(page.getByText('このiPhoneでは使えません。iOS 18以降が必要です')).toBeVisible();
+  await expect(page.getByText('この端末ではパスキーを使えません。iOS 18以降が必要です。')).toBeVisible();
   await expect(page.getByRole('button', { name: 'パスキーで始める' })).toBeVisible();
   expect(await keyInfoOf(page)).toBeNull();
 });

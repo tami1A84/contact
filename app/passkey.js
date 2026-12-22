@@ -3,6 +3,7 @@
 import { NosskeyManager, hexToBytes } from './vendor/nostr.js';
 import { canCreatePasskey, rpIdFor } from './origin.js';
 import { forgetNwcUri } from './nwc-store.js';
+import { isValidEvent } from './events.js';
 
 // パスキーの名前（iCloudキーチェーンの一覧に出る）。SDKの初期値（user@example.com）は使わない
 const PASSKEY_USER = { name: '連絡先', displayName: '連絡先' };
@@ -66,6 +67,23 @@ export function signIn() {
 }
 
 export function useAccount(keyInfo) {
+  nosskey().setCurrentKeyInfo(keyInfo);
+  return keyInfo;
+}
+
+// バックアップのファイルで入る（ポスト・メッセージ・リレーと同じ）。パスキー（Face ID）で一度署名して、ファイルの鍵とパスキーが合うことを確かめる。
+// 同じパスキーにつながった別の鍵（「このパスキーの鍵で始める」で作ったもの）は、この端末の一覧から外す。
+// 外さないと、次の「パスキーでサインイン」で、その別の鍵に自動で入ってしまうため（issue #20）
+export const BACKUP_MISMATCH = 'backup-mismatch';
+export async function signInWithBackup(keyInfo) {
+  const check = await nosskey().signEventWithKeyInfo(
+    { kind: 20000, content: '', tags: [], created_at: Math.floor(Date.now() / 1000) },
+    keyInfo,
+  );
+  if (check.pubkey !== keyInfo.pubkey || !isValidEvent(check)) throw new Error(BACKUP_MISMATCH);
+  for (const other of nosskey().findKeyInfosByCredentialId(keyInfo.credentialId)) {
+    if (other.pubkey !== keyInfo.pubkey) nosskey().removeKeyInfo(other.pubkey, other.credentialId);
+  }
   nosskey().setCurrentKeyInfo(keyInfo);
   return keyInfo;
 }

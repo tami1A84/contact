@@ -12,6 +12,6 @@ export function parseBackup(text, credentialId) {
     return { error: 'format' };
   }
   if (!isNostrKeyInfo(data) || !HEX64.test(data.pubkey)) return { error: 'format' };
-  if (data.credentialId.toLowerCase() !== credentialId.toLowerCase()) return { error: 'credential' };
+  if (credentialId !== undefined && data.credentialId.toLowerCase() !== credentialId.toLowerCase()) return { error: 'credential' };
   return { keyInfo: data };
 }

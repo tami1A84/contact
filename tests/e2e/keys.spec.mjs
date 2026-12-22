@@ -56,7 +56,8 @@ test('ログアウトすると初回の画面に戻り、同じパスキーで�
   await expect(page.getByRole('button', { name: 'パスキーで始める' })).toBeVisible();
   expect(await keyInfoOf(page)).toBeNull();
 
-  await page.getByRole('button', { name: 'パスキーでログイン' }).click();
+  await page.getByRole('button', { name: '既存のキーではじめる' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'パスキーでサインイン' }).click();
   await expect(page.getByRole('heading', { name: 'リスト' })).toBeVisible();
   expect((await keyInfoOf(page)).pubkey).toBe(first.pubkey);
   expect(errors).toEqual([]);
@@ -76,11 +77,12 @@ test('この端末から削除しても、同じパスキーで開き直せる',
   const registry = (await page.evaluate(() => localStorage.getItem('nosskey_accounts'))) ?? '';
   expect(registry).not.toContain(first.pubkey);
 
-  await page.getByRole('button', { name: 'パスキーでログイン' }).click();
+  await page.getByRole('button', { name: '既存のキーではじめる' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'パスキーでサインイン' }).click();
   const choice = page.getByRole('dialog');
-  await expect(choice).toContainText('この端末にはアカウントの情報がありません');
-  await choice.getByRole('button', { name: 'このパスキーで開く' }).click();
-  await choice.getByRole('button', { name: '開く', exact: true }).click();
+  await expect(choice).toContainText('この端末には、このパスキーの鍵の情報がありません');
+  await choice.getByRole('button', { name: 'このパスキーの鍵で始める' }).click();
+  await choice.getByRole('button', { name: '始める', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'リスト' })).toBeVisible();
   expect((await keyInfoOf(page)).pubkey).toBe(first.pubkey);
   expect(errors).toEqual([]);
@@ -160,10 +162,11 @@ test('鍵とセキュリティの画面は、横にはみ出さない（取り�
   expect(await fits()).toBe(true);
 });
 
-// 初回の画面の「既存のキーではじめる」：鍵とセキュリティと同じ取り込みのシートを開く
+// 初回の画面の「既存のキーではじめる」→「秘密鍵を取り込む」：鍵とセキュリティと同じ取り込みのシートを開く
 async function openImportFromWelcome(page) {
   await page.goto('/');
   await page.getByRole('button', { name: '既存のキーではじめる' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '秘密鍵を取り込む' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('秘密鍵を取り込む');
   return dialog;
