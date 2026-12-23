@@ -1,6 +1,6 @@
 // 画面の骨組みを端末に保存し、オフラインでも起動できるようにする。
 // 通信できるときは新しいものを取りにいき、失敗したときだけ保存した版を使う。
-const CACHE = 'contacts-shell-v6';
+const CACHE = 'contacts-shell-v7';
 const SHELL = [
   './',
   './index.html',
@@ -37,6 +37,7 @@ const SHELL = [
   './app/screens/notfound.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
+  './icons/art-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png',

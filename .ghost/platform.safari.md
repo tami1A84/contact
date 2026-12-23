@@ -20,6 +20,7 @@ Safariのタブで開いた場合も動くようにするが、体験の基準�
 - `manifest.webmanifest`：`"display": "standalone"`、`"lang": "ja"`、`"name": "連絡先"`、
   `id` と `start_url` を指定し、アイコンは192px・512px・maskableを用意する。あわせて180pxの
   `apple-touch-icon` と `<meta name="apple-mobile-web-app-title" content="連絡先">` を置く。
+- ホーム画面とタブのアイコンは、白い地を残さず、粘土の色を端まで（オーナーの依頼、2026-12-23）。角丸は付けない（OSが付ける）。
 - 高さは `100dvh` と `env(safe-area-inset-*)` で決める。`100vh` は使わない。
 - スクロールするのは文書そのもの（`body`）にする。内側の要素に `overflow: auto` で
   画面全体のスクロールを作らない。こうすると、ステータスバーをタップして先頭へ戻る動きと、

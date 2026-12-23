@@ -145,7 +145,7 @@ export function welcomeScreen(state) {
         el(
           'div',
           { class: 'welcome__hero' },
-          el('img', { class: 'welcome__icon', src: 'icons/icon-192.png', alt: '', width: '112', height: '112' }),
+          el('img', { class: 'welcome__icon', src: 'icons/art-192.png', alt: '', width: '112', height: '112' }),
           el('h1', { class: 'welcome__title', text: '連絡先' }),
         ),
         el(
