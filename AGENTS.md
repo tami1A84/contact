@@ -20,7 +20,7 @@ npx @design-intelligence/ghost pull <当てはまるID…>
 
 - 実装の前に `npx @design-intelligence/ghost gather "<やること>"` → `pull <ID…>` でガイドを読む。変更後は `ghost validate` と `ghost review`。
 - 色・角丸・余白・時間は `app/app.css` で `tokens.css` の名前だけを使う。`app/tokens.css` は `.ghost/materials/tokens.css` のコピーなので直接編集しない（`npm run sync:tokens`）。
-- アイコンは `npm run icons` で作り直す（Chromium で描画。`CHROMIUM_PATH` で実行ファイルを指定）。
+- アイコンは `npm run icons` で作り直す（Chromium で描画。`CHROMIUM_PATH` で実行ファイルを指定）。ホーム画面とタブのアイコンは白い地を残さず（オーナーの依頼、2026-12-23）、`.ghost/materials/app-icon-square.jpg`・`app-icon-maskable.jpg` から書き出す。アプリの中の画面の絵（`icons/art-192.png`）は元の絵 `icons/app-icon-source.jpg` から。
 - 署名の確認に使う `app/vendor/nostr.js` は `npm run vendor` で作り直す（元は `scripts/vendor.entry.mjs`。依存は `@noble/curves`、`@noble/hashes`、`nosskey-sdk` で、どれも devDependencies）。`app/relay-list.js` はリレー一覧を、id と署名を確かめてから使う。
 - QRコードは、マイカードの「QRコード」（作る）と、連絡先の追加の入力欄のカメラ（読む）で使う。`app/vendor/qr-write.js` は `npm run vendor:qr` で作り直す（元は `scripts/vendor-qr-write.entry.mjs`、依存は `qrcode`（MIT））。`app/vendor/qr-read.js` も同じ `npm run vendor:qr` で作り直す（元は `scripts/vendor-qr-read.entry.mjs`、依存は `jsqr`（Apache-2.0））。どちらも、使うときに読み込む（`app/qr.js`、`app/qr-scan.js`）。カメラは読み取りを始めたあいだだけ使い、止めたら切る。読めた Nostr ID は入力欄に入れるだけで、書くのは「追加」を押したときだけ（書き込みの流れは変えない）。
 - リレーからの読み込み（`app/account.js`、`app/sync.js`）は読むだけです。送るのは REQ と CLOSE だけで、EVENT は送りません。受け取ったイベントは `app/events.js` で id と署名を確かめ、頼んだ条件に合うものだけ使います。
