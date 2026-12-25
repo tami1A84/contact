@@ -1,6 +1,6 @@
 // 画面の骨組みを端末に保存し、オフラインでも起動できるようにする。
 // 通信できるときは新しいものを取りにいき、失敗したときだけ保存した版を使う。
-const CACHE = 'contacts-shell-v7';
+const CACHE = 'contacts-shell-v8';
 const SHELL = [
   './',
   './index.html',
@@ -21,6 +21,7 @@ const SHELL = [
   './app/cache.js',
   './app/list-local.js',
   './app/sync.js',
+  './app/pictures.js',
   './app/secret.js',
   './app/keys.js',
   './app/screens/keys.js',
@@ -43,6 +44,23 @@ const SHELL = [
   './icons/apple-touch-icon.png',
 ];
 
+// ── 人の写真（共通部品 pictures） ──
+// ページが PICTURES に入れた写真は、ネットワークより先に出す。入っていなければ普通に取りに行く。
+// activate で古いキャッシュを消すときは、PICTURES を残す。
+const PICTURES = 'twig-pictures-v1';
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET' || request.destination !== 'image') return;
+  if (new URL(request.url).origin === self.location.origin) return;
+  event.respondWith(
+    caches
+      .open(PICTURES)
+      .then((cache) => cache.match(request.url, { ignoreVary: true }))
+      .catch(() => undefined)
+      .then((hit) => hit || fetch(request)),
+  );
+});
+
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
 });
@@ -51,7 +69,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE && key !== PICTURES).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });
