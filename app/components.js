@@ -2,6 +2,7 @@
 import { el, icon } from './dom.js';
 import { avatarTransitionName, displayName, hueFromPubkey, httpsUrl, initialOf } from './format.js';
 import { goBack } from './history.js';
+import { dropPicture, keepPicture } from './pictures.js';
 
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -30,7 +31,16 @@ export function avatar(profile, { size = 'row', transition = false, photo = true
     decoding: 'async',
   });
   img.referrerPolicy = 'no-referrer';
-  img.addEventListener('error', () => img.replaceWith(fallback()), { once: true });
+  // 表示できた写真（自分と連絡先の人だけ）は端末に残し、次はすぐ出す
+  img.addEventListener('load', () => void keepPicture(picture), { once: true });
+  img.addEventListener(
+    'error',
+    () => {
+      void dropPicture(picture);
+      img.replaceWith(fallback());
+    },
+    { once: true },
+  );
   if (vt) img.style.viewTransitionName = vt;
   return img;
 }

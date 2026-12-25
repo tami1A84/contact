@@ -8,6 +8,7 @@ import { parseSecret } from './secret.js';
 import { syncAccount } from './sync.js';
 import { replaceHash } from './history.js';
 import { forgetCache } from './cache.js';
+import { forgetPictures } from './pictures.js';
 
 export const TEXT = {
   format: '秘密鍵の形ではありません。nsec で始まる文字、または64文字の16進数を貼り付けてください',
@@ -46,6 +47,7 @@ function leaveAccount() {
   const pubkey = getState().me?.pubkey ?? null;
   revealed = null;
   if (pubkey) forgetCache(pubkey);
+  void forgetPictures();
   setState({ me: null, contacts: [], people: [], lists: [], sync: { status: 'idle' }, keys: CLOSED });
   // 履歴は増やさない（終わった画面へ、左スワイプで戻らないように）
   replaceHash('#/welcome', 'none');
