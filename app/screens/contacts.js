@@ -2,7 +2,7 @@
 import { el, icon } from '../dom.js';
 import { avatar, glassCircle, homeScreenNotice, nav, syncNote } from '../components.js';
 import { compareNames, cleanLine, displayName, npubOf, SECTION_ORDER, sectionKeyOf } from '../format.js';
-import { knownPeople, mayLoadPicture } from '../store.js';
+import { knownPeople, mayLoadPicture, shownPeople } from '../store.js';
 import { openAdd } from '../write-actions.js';
 
 const SECTION_THRESHOLD = 20;
@@ -142,7 +142,7 @@ function listPeople(state, list) {
 }
 
 export function contactsScreen(state, { list = null } = {}) {
-  const people = list ? listPeople(state, list) : state.contacts;
+  const people = shownPeople(state, list ? listPeople(state, list) : state.contacts);
   const search = el('input', {
     type: 'search',
     placeholder: '検索',

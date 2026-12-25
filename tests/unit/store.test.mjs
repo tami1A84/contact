@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { knownPeople, mayLoadPicture } from '../../app/store.js';
+import { knownPeople, mayLoadPicture, shownPeople } from '../../app/store.js';
 
 const ME = { pubkey: '1'.repeat(64), display_name: '自分' };
 const FRIEND = { pubkey: '2'.repeat(64), display_name: '友人' };
@@ -31,4 +31,10 @@ test('写真：自分と連絡先の人だけ読み込み、リストにだけ�
   assert.equal(mayLoadPicture(state, FRIEND.pubkey), true);
   assert.equal(mayLoadPicture(state, MEMBER.pubkey), false);
   assert.equal(mayLoadPicture({ me: null, contacts: [] }, MEMBER.pubkey), false);
+});
+
+test('ブロックした人は、一覧に出す人から外す。カードで引くときは残る', () => {
+  const state = { me: ME, contacts: [FRIEND, MEMBER], people: [], blocked: new Set([MEMBER.pubkey]) };
+  assert.deepEqual(shownPeople(state, state.contacts), [FRIEND]);
+  assert.equal(knownPeople(state).get(MEMBER.pubkey), MEMBER);
 });

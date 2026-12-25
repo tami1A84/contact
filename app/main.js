@@ -4,6 +4,8 @@ import { parseRoute } from './router.js';
 import { replaceHash, settle, startHistory } from './history.js';
 import { hexFromNpub } from './bech32.js';
 import { checkSupport, rememberedMe } from './signin.js';
+import { openBlockedWith } from './blocked.js';
+import { openOwn } from './passkey.js';
 import { showCachedAccount, syncAccount } from './sync.js';
 import { welcomeScreen } from './screens/welcome.js';
 import { listsScreen } from './screens/lists.js';
@@ -137,6 +139,8 @@ function applyAddLink() {
   const npub = takePendingAdd();
   if (npub) openAddFromLink(npub);
 }
+
+openBlockedWith(openOwn);
 
 // 残っている鍵があれば、初回の画面は出さずに一覧へ（Face IDは求めない）
 const remembered = rememberedMe();

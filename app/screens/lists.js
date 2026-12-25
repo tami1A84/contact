@@ -2,7 +2,7 @@
 // 編集モード（pattern.lists）：各行の左に削除（確認のシートを経由する）、右に並べ替えのつまみ。行の名前を押すと、名前を変える。
 import { el, icon } from '../dom.js';
 import { glassCapsule, nav, syncNote } from '../components.js';
-import { setState } from '../store.js';
+import { getState, setState, shownPeople } from '../store.js';
 import { reorderPublicLists } from '../list-local.js';
 import { openDeleteList, openNewList, openRename } from '../write-actions.js';
 
@@ -25,7 +25,8 @@ function writeOpen(key, open) {
   }
 }
 
-const countText = (list) => (list.pubkeys ? String(list.pubkeys.length) : '—');
+// 人数は、開いた一覧に出る数（ブロックした人は数えない）
+const countText = (list) => (list.pubkeys ? String(list.pubkeys.filter((key) => !getState().blocked.has(key)).length) : '—');
 
 // 通常の行：押すと、そのリストに絞った一覧へ進む
 function listCell(list) {
@@ -166,7 +167,7 @@ export function listsScreen(state) {
           { class: 'cell', href: '#/contacts' },
           icon('users'),
           el('span', { class: 'cell__title', text: 'すべての連絡先' }),
-          el('span', { class: 'cell__value', text: String(state.contacts.length) }),
+          el('span', { class: 'cell__value', text: String(shownPeople(state, state.contacts).length) }),
           icon('chevron', 'icon--chevron'),
         ),
         syncNote(state.sync),

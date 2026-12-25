@@ -4,6 +4,7 @@
 import { getState, setState } from './store.js';
 import { assembleAccount, loadAccount, mergeAccountEvents } from './account.js';
 import { applyLocalLists, readLocalLists } from './list-local.js';
+import { startBlocked, takeBlocked } from './blocked.js';
 import { defaultStore, readCache, writeCache } from './cache.js';
 
 const EMPTY = Object.freeze({ own: [], profiles: [] });
@@ -42,6 +43,7 @@ function askPersistenceOnce() {
 // 状態は「cached」にする。まだリレーで確かめていないので、「読み終わって0人」とは見なさない（書き込みの判断は、読み直すまで保守的に）
 export async function showCachedAccount(pubkey, { store = defaultStore(), timeoutMs = CACHE_WAIT_MS } = {}) {
   if (getState().me?.pubkey !== pubkey || getState().sync.status !== 'idle') return false;
+  startBlocked(pubkey);
   const cached = await withTimeout(readCache(pubkey, store), timeoutMs);
   // 読んでいる間に、人が変わった・読み直しが始まった・読み直しが済んだときは出さない
   if (!cached || getState().me?.pubkey !== pubkey || getState().sync.status !== 'idle') return false;
@@ -54,6 +56,7 @@ export async function syncAccount(options = {}) {
   const { me } = getState();
   if (!me) return;
   const { store = defaultStore(), ...network } = options;
+  startBlocked(me.pubkey);
   const run = ++latestRun;
   setState({ sync: { status: 'loading' } });
   let result;
@@ -74,4 +77,5 @@ export async function syncAccount(options = {}) {
   void writeCache(me.pubkey, result.events, store);
   askPersistenceOnce();
   setState({ ...screenPatch(me.pubkey, result), sync: { status: 'done' } });
+  takeBlocked(result.blocks ?? []);
 }
