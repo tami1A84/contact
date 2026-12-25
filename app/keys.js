@@ -8,6 +8,7 @@ import { parseSecret } from './secret.js';
 import { syncAccount } from './sync.js';
 import { replaceHash } from './history.js';
 import { forgetCache } from './cache.js';
+import { forgetBlocked } from './blocked.js';
 import { forgetPictures } from './pictures.js';
 
 export const TEXT = {
@@ -46,7 +47,10 @@ document.addEventListener('visibilitychange', () => {
 function leaveAccount() {
   const pubkey = getState().me?.pubkey ?? null;
   revealed = null;
-  if (pubkey) forgetCache(pubkey);
+  if (pubkey) {
+    forgetCache(pubkey);
+    forgetBlocked(pubkey);
+  }
   void forgetPictures();
   setState({ me: null, contacts: [], people: [], lists: [], sync: { status: 'idle' }, keys: CLOSED });
   // 履歴は増やさない（終わった画面へ、左スワイプで戻らないように）

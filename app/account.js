@@ -3,6 +3,7 @@
 import { isHex64, latestBy, newest } from './events.js';
 import { ownReadUrls, relaysFor } from './relay-list.js';
 import { queryRelays } from './relay.js';
+import { BLOCKS_KIND } from './blocks.js';
 import { DELETION_KIND, LIST_KIND, parseContactList, parseLists, parseProfile } from './read-model.js';
 
 const OWN_LIMIT = 300;
@@ -78,7 +79,8 @@ export function mergeAccountEvents(pubkey, cached, fresh) {
   return { own, profiles };
 }
 
-// 戻り値：{ ok, source, events, me, hasCard, contacts, people, lists }。
+// 戻り値：{ ok, source, events, blocks, me, hasCard, contacts, people, lists }。
+// blocks は、ご自身のブロックの一覧（kind:10000）。保存は blocked.js がする。
 // events は、読んだものと cached（端末に保存していたもの）を合わせたもの。保存し直すのは、この中身。
 // contacts は連絡先（kind:3）の人。people は連絡先とリストの中の人（連絡先でない人も入る）。
 // hasCard は、ご自身のマイカード（kind:0）が見つかったか。lists は、消したもの（kind:5）を外して返す。
@@ -91,7 +93,7 @@ export async function loadAccount(pubkey, { relays = relaysFor, query = queryRel
   const own = await query(
     ownRelays,
     [
-      { kinds: [0, 3, LIST_KIND], authors: [pubkey], limit: OWN_LIMIT },
+      { kinds: [0, 3, LIST_KIND, BLOCKS_KIND], authors: [pubkey], limit: OWN_LIMIT },
       { kinds: [DELETION_KIND], authors: [pubkey], limit: OWN_LIMIT },
     ],
     { timeoutMs },
@@ -112,5 +114,6 @@ export async function loadAccount(pubkey, { relays = relaysFor, query = queryRel
     profiles: results.flatMap((result) => result.events).filter((event) => event.kind === 0),
   };
   const events = mergeAccountEvents(pubkey, cached ?? EMPTY, fresh);
-  return { ok: true, source: route.source, events, ...assembleAccount(pubkey, events) };
+  const blocks = ownEvents.filter((event) => event.kind === BLOCKS_KIND);
+  return { ok: true, source: route.source, events, blocks, ...assembleAccount(pubkey, events) };
 }

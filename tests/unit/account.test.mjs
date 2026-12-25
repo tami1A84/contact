@@ -41,11 +41,11 @@ test('読み込み：自分のプロフィール・連絡先（プロフィー�
   assert.equal(result.hasCard, true);
   assert.deepEqual(result.lists, [{ d: 'devs', title: '開発者', isPrivate: false, pubkeys: [FRIEND.pubkey] }]);
   assert.deepEqual(calls[0].filters, [
-    { kinds: [0, 3, 30000], authors: [OWNER.pubkey], limit: 300 },
+    { kinds: [0, 3, 30000, 10000], authors: [OWNER.pubkey], limit: 300 },
     { kinds: [5], authors: [OWNER.pubkey], limit: 300 },
   ]);
   for (const call of calls) {
-    assert.ok(call.filters.every((filter) => filter.kinds.every((kind) => [0, 3, 5, 30000].includes(kind))));
+    assert.ok(call.filters.every((filter) => filter.kinds.every((kind) => [0, 3, 5, 10000, 30000].includes(kind))));
   }
 });
 
@@ -98,6 +98,7 @@ test('リスト・連絡先が無い新しい人は、自分の公開鍵だけ�
     ok: true,
     source: 'indexer',
     events: { own: [], profiles: [] },
+    blocks: [],
     me: { pubkey: OWNER.pubkey },
     hasCard: false,
     contacts: [],
@@ -195,7 +196,16 @@ test('保存したもの（events）から作った画面は、読んだとき�
     signed(MEMBER.sk, { kind: 0, content: JSON.stringify({ display_name: 'リストだけ' }) }),
   ];
   const { query } = fakeRelay(events);
-  const { ok, source, events: saved, ...view } = await loadAccount(OWNER.pubkey, { relays: ROUTE, query });
+  const { ok, source, events: saved, blocks, ...view } = await loadAccount(OWNER.pubkey, { relays: ROUTE, query });
   assert.equal(ok, true);
+  assert.deepEqual(blocks, []);
   assert.deepEqual(assembleAccount(OWNER.pubkey, saved), view);
+});
+
+test('ブロックの一覧（kind:10000）は blocks で返し、連絡先の保存には入れない', async () => {
+  const list = signed(OWNER.sk, { kind: 10000, content: 'sealed', tags: [['p', FRIEND.pubkey]] });
+  const { query } = fakeRelay([list, signed(FRIEND.sk, { kind: 10000, tags: [] })]);
+  const result = await loadAccount(OWNER.pubkey, { relays: ROUTE, query });
+  assert.deepEqual(result.blocks.map((event) => event.id), [list.id]);
+  assert.deepEqual(result.events.own, []);
 });

@@ -1,5 +1,6 @@
 // 画面が読む状態。リレーから読んだ内容は sync.js が入れる。sync は読み込みの状態（読んでいる・読めなかった・端末に保存していたものを出している）。
 // people は連絡先とリストの中の人（連絡先でない人も入る）。
+// blocked は、ブロックした人の公開鍵（@twig のアプリで共通の一覧。blocked.js）。一覧と人数に出さない。
 // keys は鍵とセキュリティの状態（開いているシート、処理中、取り込んだ鍵のバックアップ待ち）。
 // signin は初回の画面の状態：対応の確認、処理中、選ぶシートの中身、通知（flow.passkey-signin）。
 // write は連絡先とリストの書き込みの状態：開いているシート、送信中の相手、理由、人数の確認（flow.contacts-write）。
@@ -11,6 +12,7 @@ let state = Object.freeze({
   cardOf: null,
   contacts: [],
   people: [],
+  blocked: new Set(),
   lists: [],
   listsEditing: false,
   signin: Object.freeze({ support: 'checking', busy: false, notice: '', choice: null }),
@@ -45,6 +47,11 @@ export function mayLoadPicture(current, pubkey) {
     contactKeysMemo.set(current.contacts, keys);
   }
   return keys.has(pubkey);
+}
+
+// 一覧に出す人：ブロックした人は出さない
+export function shownPeople(current, people) {
+  return current.blocked?.size ? people.filter((person) => !current.blocked.has(person.pubkey)) : people;
 }
 
 export function knownPeople(current) {
