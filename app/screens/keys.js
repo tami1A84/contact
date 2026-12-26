@@ -156,10 +156,10 @@ export function keysScreen(state) {
   if (open === 'export' && keyInfo) sheetNode = exportSheet({ step: exportStep, busy, notice, secret: keys.shownSecret() });
 
   const rows = [row('秘密鍵を取り込む', keys.openImport)];
-  if (keyInfo?.wrapped) rows.push(row('バックアップを保存', keys.saveAccountBackup));
   if (keyInfo) {
+    rows.push(row('バックアップを保存', keys.saveAccountBackup));
     rows.push(row('秘密鍵を書き出す', keys.openExport));
-    rows.push(row('この端末からログアウト', keys.logoutNow));
+    rows.push(row('サインアウト', keys.logoutNow));
     rows.push(row('この端末からアカウントを削除', keys.openDelete, true));
   }
   return {

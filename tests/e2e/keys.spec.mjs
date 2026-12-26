@@ -52,7 +52,7 @@ test('ログアウトすると初回の画面に戻り、同じパスキーで�
   await openKeys(page);
   await expect(page.getByText(first.pubkey)).toBeVisible();
 
-  await page.getByRole('button', { name: 'この端末からログアウト' }).click();
+  await page.getByRole('button', { name: 'サインアウト' }).click();
   await expect(page.getByRole('button', { name: 'パスキーで始める' })).toBeVisible();
   expect(await keyInfoOf(page)).toBeNull();
 

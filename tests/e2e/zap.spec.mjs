@@ -191,7 +191,7 @@ test('Zap：NWC で払う。依頼は署名して相手の読み先へ、払い�
 
   // ログアウトすると、この端末の接続情報も消える
   await page.goto('/#/me/keys');
-  await page.getByRole('button', { name: 'この端末からログアウト' }).click();
+  await page.getByRole('button', { name: 'サインアウト' }).click();
   await expect(page.getByRole('button', { name: '既存のキーではじめる' })).toBeVisible();
   expect(await page.evaluate((key) => localStorage.getItem(key), `contacts.nwc.${me.pubkey}`)).toBeNull();
   expect(errors).toEqual([]);

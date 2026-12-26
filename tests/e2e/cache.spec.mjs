@@ -168,7 +168,7 @@ test('ログアウトすると、保存しておいた連絡先も消す', async
 
   await page.goto('/#/me');
   await page.getByRole('link', { name: '鍵とセキュリティ' }).click();
-  await page.getByRole('button', { name: 'この端末からログアウト' }).click();
+  await page.getByRole('button', { name: 'サインアウト' }).click();
   await expect(page.getByRole('button', { name: '既存のキーではじめる' })).toBeVisible();
   await expect.poll(() => savedRecord(page, OWNER.pubkey)).toBeNull();
   expect(errors).toEqual([]);

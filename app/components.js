@@ -127,9 +127,13 @@ export function syncNote(sync) {
 
 // シート（下から出る）。<dialog> を showModal() で開く（platform.safari）。開く処理は main.js が行う
 export function sheet({ labelledBy, oncancel }, ...children) {
+  // ファイル選びをやめたときの cancel も、ここまで上がってくる。シートを閉じるのは、シート自身の cancel だけ
+  const onOwnCancel = (event) => {
+    if (event.target === event.currentTarget) oncancel?.(event);
+  };
   return el(
     'dialog',
-    { class: 'sheet', 'data-sheet': true, 'aria-labelledby': labelledBy, oncancel },
+    { class: 'sheet', 'data-sheet': true, 'aria-labelledby': labelledBy, oncancel: onOwnCancel },
     ...children,
   );
 }
