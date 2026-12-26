@@ -94,8 +94,8 @@ async function addContact(page, pubkey) {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
-// 金額（sats）の欄。既定の金額はないので、送る前に入れる
-const amountOf = (sheet) => sheet.getByRole('textbox', { name: '金額（sats）', exact: true });
+// 金額（₿）の欄。既定の金額はないので、送る前に入れる
+const amountOf = (sheet) => sheet.getByRole('textbox', { name: '金額（₿）', exact: true });
 
 test('Zap：NWC で払う。依頼は署名して相手の読み先へ、払いはウォレットへ。送るたびに Face ID を求め、接続情報はこの端末の外へ出さない', async ({
   page,
@@ -150,7 +150,7 @@ test('Zap：NWC で払う。依頼は署名して相手の読み先へ、払い�
   await zap.click();
   sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'Alice Example に Zap' })).toBeVisible();
-  // 金額の欄は空で始まる（既定の金額はない）。ボタンにない 250 sats を入れる
+  // 金額の欄は空で始まる（既定の金額はない）。ボタンにない ₿250 を入れる
   await expect(amountOf(sheet)).toHaveValue('');
   await amountOf(sheet).fill('250');
   await sheet.getByRole('textbox', { name: 'ひとこと（任意）' }).fill('ありがとう');
@@ -359,7 +359,9 @@ test('Zap：金額は空で始まる（既定の金額はない）。送る画�
   const sheet = page.getByRole('dialog');
   // 金額の欄は空で、金額のボタンはない
   await expect(amountOf(sheet)).toHaveValue('');
-  await expect(sheet.getByRole('button', { name: /sats$/ })).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: /sats|₿/ })).toHaveCount(0);
+  // 金額は ₿ で書く（BIP 177）。sats とは書かない
+  await expect(sheet).not.toContainText('sats');
   // 説明文は置かない（送るたびの一文も、金額の一文も出さない）
   await expect(sheet).not.toContainText('送るたびに');
   await sheet.screenshot({ path: testInfo.outputPath('08-zap-sheet-initial.png') });
@@ -376,11 +378,11 @@ test('Zap：金額は空で始まる（既定の金額はない）。送る画�
   expect(faceIds() - before).toBe(0);
   expect(lightning).toEqual([]);
 
-  // 全角の数字は受ける。ウォレットがないので、12 sats の請求書を見せる
+  // 全角の数字は受ける。ウォレットがないので、₿12 の請求書を見せる
   await amountOf(sheet).fill('１２');
   await sheet.getByRole('button', { name: '送る', exact: true }).click();
   await expect(sheet.getByRole('heading', { name: 'Alice Example への請求書' })).toBeVisible();
-  await expect(sheet).toContainText('12 sats の請求書です');
+  await expect(sheet).toContainText('₿12 の請求書です');
   expect(lightning.map((call) => call.amount)).toEqual(['12000']);
   expect(errors).toEqual([]);
 });
