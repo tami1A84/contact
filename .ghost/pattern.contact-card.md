@@ -26,7 +26,7 @@ Zap はアプリの中で送る（送る画面を開く。外のウォレット�
 - 中央：アバター（`--avatar-card`、円、`view-transition-name` は一覧の行と同じ）、名前（`--text-display`）、
   確認済みアドレス（あれば。`foundation.identity` に従う）。
 - 確認済みアドレスの印は、カードの上（on-media）では文字と同じ色にする。
-- アクションボタン：`--action-button` の円形のガラス。文字のラベルは出さず（マイカードも連絡先カードも。オーナーの答え、2026-12-20）、各ボタンに `aria-label` を付ける（連絡先カードは Zap・共有、マイカードは 共有・QRコード。foundation.controls の決まり）。
+- アクションボタン：`--action-button` の円形のガラス。例外は Zap：₿ のアイコンがはじめから丸で囲まれているので、ガラスの円に入れず、アイコンの丸を `--action-button` の大きさで出す（オーナーの依頼、2026-12-26。線の太さは隣のアイコンと同じ）。文字のラベルは出さず（マイカードも連絡先カードも。オーナーの答え、2026-12-20）、各ボタンに `aria-label` を付ける（連絡先カードは Zap・共有、マイカードは 共有・QRコード。foundation.controls の決まり）。
   メッセージとノートは、いったん出さない（オーナーの決定、2026-12-21。ほかのアプリとのつながりはネイティブのアプリでないとうまくいかないため）。コードはコメントにして残してあり、戻すときは下の決まりに従う。
   メッセージ（メッセージのその人との会話 `https://www.nmessage.xyz/#/c/<npub>` を開く。公開鍵の形が合わないときは押せない見た目にし、`aria-disabled="true"`）、Zap（lud16があるときだけ押せる。ないときは押せない見た目にし、`aria-disabled="true"`。押すと送る画面を開く。送る決まりは `flow.passkey-signin`）、
   共有（npub の文字列をコピーし、ボタンの下に「コピーしました」を2秒出す。コピーできないときは「コピーできませんでした。」。共有シートは使わない）、ノート（Post でその人へのメンションの新規ポスト `https://www.npost.xyz/#/person/<公開鍵の16進>/compose` を開く。閉じればその人のページ。アイコンは Post のアプリアイコンの画像を円に切り抜いたもの。色は変えない）。並び順と位置は固定する。
@@ -64,7 +64,7 @@ Zap はアプリの中で送る（送る画面を開く。外のウォレット�
 
     <ul class="actions">
       <!-- メッセージ（いったん出さない）：<li><a class="glass glass--action glass--on-media" href="https://www.nmessage.xyz/#/c/{npub}" target="_blank" rel="noopener" aria-label="メッセージ"><svg class="icon" aria-hidden="true"></svg></a></li> -->
-      <li><button class="glass glass--action glass--on-media" type="button" aria-label="Zap" aria-disabled="{noLud16}"><svg class="icon" aria-hidden="true"></svg></button></li>
+      <li><button class="action__mark" type="button" aria-label="Zap" aria-disabled="{noLud16}"><svg class="icon" aria-hidden="true"></svg></button></li>
       <li><button class="glass glass--action glass--on-media" type="button" aria-label="共有"><svg class="icon" aria-hidden="true"></svg></button></li>
       <!-- ノート（いったん出さない）：<li><a class="glass glass--action glass--on-media" href="https://www.npost.xyz/#/person/{pubkeyHex}/compose" target="_blank" rel="noopener" aria-label="ノート"><img class="action__image" src="./icons/post-icon.png" alt="" width="60" height="60"></a></li> -->
     </ul>

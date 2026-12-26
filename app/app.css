@@ -372,6 +372,26 @@ a.cell:active { background: var(--surface-pressed); }
   color: var(--label-on-media);
   pointer-events: none;
 }
+/* Zap：₿ のアイコンがはじめから丸で囲まれているので、ガラスの円には入れない（オーナーの依頼、2026-12-26）。
+   アイコンの丸の外側が、隣のボタンの円（--action-button）と同じ大きさになるまで広げる。押せる場所は隣と同じ円のまま。
+   1.168 と 0.55：24の枠の中の丸（半径10）を広げて、線の太さを隣のアイコン（22px の枠に 1.75）と同じにする値 */
+.action__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--action-button);
+  height: var(--action-button);
+  border-radius: var(--radius-control);
+  color: var(--label-on-media);
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.action__mark:active { opacity: 0.6; }
+.action__mark .icon {
+  width: calc(var(--action-button) * 1.168);
+  height: calc(var(--action-button) * 1.168);
+  stroke-width: 0.55;
+  pointer-events: none;
+}
 /* 押せない状態は、色を変えずに薄くする（ガイド：pattern.contact-card） */
 /* 押せない見た目（Zapで lud16 がないとき）。ガイドは aria-disabled だけを決めていて、見た目は決めていない。
    色は変えず、円を薄くする。li ごと薄くすると、中のガラスが後ろのぼかしを拾えなくなるので掛けない */

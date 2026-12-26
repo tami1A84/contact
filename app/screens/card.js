@@ -61,7 +61,7 @@ function myActions(npub) {
 function contactActions(npub, pubkey) {
   return [
     // { label: 'メッセージ', icon: 'msg', ...messageAction(pubkey) },
-    { label: 'Zap', icon: 'bitcoin', needsLightning: true, onClick: () => openZap(pubkey) },
+    { label: 'Zap', icon: 'bitcoin', mark: true, needsLightning: true, onClick: () => openZap(pubkey) },
     { label: SHARE_LABEL, icon: 'share', notice: true, onClick: (noticeEl) => copyContactNpub(npub, noticeEl) },
     // { label: 'ノート', ...noteAction(pubkey), image: POST_ICON },
   ];
@@ -70,8 +70,9 @@ function contactActions(npub, pubkey) {
 // notice のあるアクションには、結果を出す場所を作り、onClick に渡す。
 // href のあるアクションは、ほかのアプリ（メッセージ・ポスト）を開くリンク。連絡先の上で開かず、別のタブで開く（連絡先は残す。issue #20）。
 // image は、アイコンの代わりに出す画像（Post のアイコン）
+// mark は、アイコンがはじめから丸で囲まれているもの（₿）。ガラスの円に入れず、アイコンの丸をボタンの大きさで出す
 // 文字のラベルは出さない（オーナーの答え、2026-12-20。マイカードも連絡先カードも）。名前は aria-label で持つ
-function actionItem({ label, icon: name, disabled, onClick, notice, href, image }) {
+function actionItem({ label, icon: name, disabled, onClick, notice, href, image, mark }) {
   const noticeEl = notice ? el('span', { class: 'action__notice', role: 'status' }) : null;
   const face = image ? el('img', { class: 'action__image', src: image, alt: '', width: 60, height: 60 }) : icon(name);
   const control = href
@@ -79,7 +80,7 @@ function actionItem({ label, icon: name, disabled, onClick, notice, href, image 
     : el(
         'button',
         {
-          class: 'glass glass--action glass--on-media',
+          class: mark ? 'action__mark' : 'glass glass--action glass--on-media',
           type: 'button',
           'aria-label': label,
           'aria-disabled': disabled === undefined ? undefined : String(disabled),
