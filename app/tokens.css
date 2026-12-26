@@ -89,6 +89,11 @@
   --avatar-inline: 40px;
   --icon-welcome: 112px;        /* 初回の画面のアプリアイコンの大きさ（4つのアプリで共通） */
 
+  /* ── パソコンの画面（foundation.desktop） ── */
+  --pane-side: 15rem;           /* リストの列の幅 */
+  --pane-list: 22rem;           /* 連絡先の列の幅。iPhone の画面とほぼ同じ */
+  --dialog: 28rem;              /* 中央に出すシートの幅 */
+
   /* ── モーション：時間は3つ、イージングは1つ ── */
   --dur-fast: 120ms;            /* 押したときの反応 */
   --dur-normal: 240ms;          /* 表示・非表示、小さな状態変化 */
@@ -126,6 +131,22 @@
     --glass-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
     --glass-fallback: #2A2A2E;
   }
+}
+
+/* パソコンで列に分けているあいだ（main.js が html に data-desk を付ける）。指ではなくマウスで押すので、字と部品を小さくする */
+:root[data-desk] {
+  --text-headline: 600 0.9375rem/1.3 var(--font-ui);
+  --text-title: 600 0.9375rem/1.3 var(--font-ui);
+  --text-body: 400 0.9375rem/1.45 var(--font-ui);
+  --radius-surface: 12px;
+  --hit-min: 36px;
+  --nav-button: 36px;
+  --action-button: 52px;
+  --search-bar: 36px;
+  --row-min: 48px;
+  --row-compact: 36px;
+  --avatar-row: 36px;
+  --avatar-card: 160px;
 }
 
 @media (prefers-contrast: more) {

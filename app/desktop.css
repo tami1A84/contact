@@ -1,0 +1,319 @@
+/* パソコンの画面（foundation.desktop）。index.html の media で、マウスやトラックパッドで使う画面にだけ読む。iPhone と iPad には当たらない。
+   色・角丸・余白・時間は、app.css と同じく tokens.css の変数で書く。
+   幅で列の数が変わる：html の data-desk が two（リストと画面）か three（リスト・連絡先・カード）。付いていなければ1枚 */
+
+:root {
+  --hover: color-mix(in srgb, var(--surface-pressed) 60%, transparent);
+}
+
+html {
+  /* シートを開いたとき、スクロールバーの分だけ横にずれないように */
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--label-tertiary) transparent;
+}
+
+/* ── 重ねたとき・選んでいるとき：灰色の面だけで示す ── */
+
+.row:hover,
+.group > summary:hover,
+.index__key:hover,
+.button--text:not(:disabled):hover,
+.edit-mark:hover,
+.edit-handle:hover {
+  background: var(--hover);
+}
+
+.button--text:hover,
+.index__key:hover {
+  border-radius: var(--radius-control);
+}
+
+.row:active,
+.row[aria-current],
+a.cell:hover,
+a.cell[aria-current],
+button.cell:hover,
+.sheet__row:not(:disabled):hover,
+.sheet__input-action:hover,
+.glass:not(.glass--on-media):hover {
+  background: var(--surface-pressed);
+}
+
+.sheet__input-action:hover {
+  border-radius: var(--radius-control);
+}
+
+.button--primary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--surface-pressed) 85%, var(--label));
+}
+
+/* 写真の上：白い膜を一枚、濃くする */
+.glass--on-media:hover,
+.card .button--primary:hover {
+  background: color-mix(in srgb, var(--glass-fill-on-media), var(--label-on-media) 16%);
+}
+
+button.field:hover,
+a.field:hover {
+  background: color-mix(in srgb, var(--surface-on-media), var(--label-on-media) 12%);
+}
+
+.screen--grouped button.field:hover {
+  background: var(--surface-pressed);
+}
+
+.action__mark:not([aria-disabled="true"]):hover {
+  opacity: 0.8;
+}
+
+[aria-disabled="true"],
+button:disabled {
+  cursor: default;
+}
+
+.row:focus-visible,
+.cell:focus-visible,
+.cell__main:focus-visible {
+  outline-offset: -2px;
+}
+
+/* ── シート：下からではなく、画面の中央に出す ── */
+
+dialog.sheet {
+  inset: 0;
+  width: min(var(--dialog), calc(100% - 2 * var(--gap-lg)));
+  height: fit-content;
+  max-height: calc(100dvh - 2 * var(--gap-lg));
+  margin: auto;
+  padding: var(--gap-xl);
+  border-radius: var(--radius-surface);
+}
+
+dialog.sheet[open] {
+  animation: fade-in var(--dur-normal) var(--ease);
+}
+
+/* ── 列 ── */
+
+html[data-desk] {
+  --main-left: var(--pane-side);
+  /* 検索は、一覧の見出しのすぐ下 */
+  --list-top: calc(var(--nav-height) + var(--search-bar) + var(--gap-sm));
+}
+
+html[data-desk="three"] {
+  --main-left: calc(var(--pane-side) + var(--pane-list));
+}
+
+.pane--side,
+.pane--list {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--pane-side);
+  border-right: 0.5px solid var(--separator);
+  background: var(--bg-grouped);
+  /* 中の固定の要素（上の帯、検索、索引）を、画面ではなくこの列に合わせる */
+  contain: layout;
+}
+
+.pane--list {
+  left: var(--pane-side);
+  width: var(--pane-list);
+  background: var(--bg-plain);
+}
+
+.pane--side > .screen,
+.pane--list > .screen {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.pane--main {
+  min-height: 100dvh;
+  margin-left: var(--main-left);
+}
+
+.pane--main > .screen {
+  min-height: 100dvh;
+}
+
+.pane--main > .screen--grouped {
+  background: var(--bg-grouped);
+}
+
+.pane--main > .screen--media {
+  color: var(--label-on-media);
+}
+
+.pane--main .nav,
+.pane--main .dock,
+.pane--main .media-bg {
+  left: var(--main-left);
+}
+
+/* 写真の地は、右の画面の中だけに敷く */
+.pane--main .media-bg {
+  z-index: 0;
+}
+
+/* 一覧の上の帯は浮かせないので、ガラスにしない */
+.pane--side .nav,
+.pane--list .nav,
+.pane--main:not([data-screen="card"], [data-screen="me"]) .nav {
+  background: inherit;
+}
+
+.pane--side > .screen,
+.pane--list > .screen,
+.pane--main > .screen--plain {
+  background: inherit;
+}
+
+.pane--main {
+  background: var(--bg-plain);
+}
+
+html[data-desk] .nav .glass:not(.glass--on-media),
+html[data-desk] .dock .glass--circle {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+html[data-desk] .nav .glass:not(.glass--on-media):hover,
+html[data-desk] .dock .glass--circle:hover {
+  background: var(--surface-pressed);
+}
+
+/* 親の画面が左に見えているあいだ、戻るボタンは要らない（Esc はそのまま効く） */
+.pane--list .nav a.glass--circle,
+.pane--main:is([data-screen="contacts"], [data-screen="list"]) .nav a.glass--circle,
+html[data-desk="three"] .pane--main:is([data-screen="card"], [data-screen="me"]) .nav a.glass--circle {
+  visibility: hidden;
+}
+
+/* ── リストの列 ── */
+
+.pane--side .nav {
+  gap: 0;
+  padding-inline: var(--gap-sm);
+}
+
+.pane--side .nav .glass--capsule {
+  padding: 0 var(--gap-sm);
+  font: var(--text-label);
+}
+
+.pane--side .page-lists {
+  gap: 0;
+  padding: calc(var(--nav-height) + var(--gap-sm)) var(--gap-sm) var(--gap-xl);
+}
+
+.pane--side .group__body {
+  gap: 0;
+  padding-top: 0;
+}
+
+.pane--side .group > summary {
+  padding: var(--gap-lg) var(--gap-md) var(--gap-xs);
+  border-radius: var(--radius-surface);
+}
+
+.pane--side .group > summary:hover {
+  background: transparent;
+}
+
+.pane--side .cell {
+  padding: 0 var(--gap-md);
+  background: transparent;
+}
+
+.pane--side .cell--editing {
+  padding: 0;
+}
+
+.pane--side a.cell:hover {
+  background: var(--hover);
+}
+
+.pane--side a.cell[aria-current] {
+  background: var(--surface-pressed);
+}
+
+.pane--side .cell__title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pane--side .icon--chevron,
+.pane--side .page-lists > .sync-note {
+  display: none;
+}
+
+/* ── 連絡先の列 ── */
+
+html[data-desk] .dock {
+  top: var(--nav-height);
+  bottom: auto;
+  padding: 0 var(--gap-lg) var(--gap-sm);
+  background: var(--bg-plain);
+}
+
+html[data-desk] .search {
+  background: var(--surface-pressed);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+html[data-desk] .page-plain {
+  padding: var(--list-top) var(--gap-sm) var(--gap-xl);
+}
+
+html[data-desk] .row {
+  padding: var(--gap-xs) var(--gap-md);
+  border-radius: var(--radius-surface);
+  /* キーで選んだ行が、留まっている見出しの下に隠れないように */
+  scroll-margin: calc(var(--list-top) + var(--gap-xl) * 2) 0 var(--gap-lg);
+}
+
+html[data-desk] .row::after {
+  display: none;
+}
+
+html[data-desk] .row--mycard {
+  --avatar-size: var(--nav-button);
+}
+
+html[data-desk] .list__header {
+  top: var(--list-top);
+  padding: var(--gap-md) var(--gap-md) var(--gap-xs);
+}
+
+html[data-desk] .list__section {
+  scroll-margin-top: var(--list-top);
+}
+
+html[data-desk] .index {
+  top: var(--list-top);
+  right: 0;
+  bottom: var(--gap-sm);
+  width: var(--gap-xl);
+}
+
+/* ── 右の画面 ── */
+
+.pane__empty {
+  display: grid;
+  place-content: center;
+  min-height: 100dvh;
+  color: var(--label-secondary);
+  font: var(--text-headline);
+}

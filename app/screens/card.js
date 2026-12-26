@@ -76,13 +76,14 @@ function actionItem({ label, icon: name, disabled, onClick, notice, href, image,
   const noticeEl = notice ? el('span', { class: 'action__notice', role: 'status' }) : null;
   const face = image ? el('img', { class: 'action__image', src: image, alt: '', width: 60, height: 60 }) : icon(name);
   const control = href
-    ? el('a', { class: 'glass glass--action glass--on-media', href, target: '_blank', rel: 'noopener', 'aria-label': label }, face)
+    ? el('a', { class: 'glass glass--action glass--on-media', href, target: '_blank', rel: 'noopener', 'aria-label': label, title: label }, face)
     : el(
         'button',
         {
           class: mark ? 'action__mark' : 'glass glass--action glass--on-media',
           type: 'button',
           'aria-label': label,
+          title: label,
           'aria-disabled': disabled === undefined ? undefined : String(disabled),
           // 押せないとき（ライトニングアドレスがない Zap など）は、何もしない
           onclick: onClick && disabled !== true ? () => onClick(noticeEl) : undefined,

@@ -2,6 +2,7 @@
 import { el, icon } from './dom.js';
 import { avatarTransitionName, displayName, hueFromPubkey, httpsUrl, initialOf } from './format.js';
 import { goBack } from './history.js';
+import { isDesktop } from './panes.js';
 import { dropPicture, keepPicture } from './pictures.js';
 
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -59,6 +60,7 @@ const NOTICE_KEY = 'contacts.home-notice-dismissed';
 
 // ブラウザのタブで開いている人だけに、ホーム画面への追加を一度だけ案内する（platform.safari）
 export function homeScreenNotice() {
+  if (isDesktop()) return null; // Safari の共有メニューの案内なので、パソコンでは出さない
   if (window.navigator.standalone === true || !window.matchMedia('(display-mode: browser)').matches) return null;
   try {
     if (localStorage.getItem(NOTICE_KEY)) return null;
@@ -85,11 +87,12 @@ export function homeScreenNotice() {
   return notice;
 }
 
-// href のあるものは戻るボタン。押すと履歴を戻る（左端のスワイプと同じ履歴）。href は、親の画面の場所として残す
-export function glassCircle({ icon: name, label, href, onMedia = false, onClick }) {
+// key があれば、マウスを重ねたときの名前（title）に添える。href のあるものは戻るボタン。押すと履歴を戻る（左端のスワイプと同じ履歴）。href は、親の画面の場所として残す
+export function glassCircle({ icon: name, label, href, onMedia = false, onClick, key }) {
   const attrs = {
     class: `glass glass--circle${onMedia ? ' glass--on-media' : ''}`,
     'aria-label': label,
+    title: key ? `${label}（${key}）` : label,
   };
   if (href) {
     return el(
