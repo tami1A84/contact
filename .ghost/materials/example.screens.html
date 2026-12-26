@@ -58,6 +58,8 @@
   .actions { list-style: none; display: flex; gap: var(--gap-lg); padding: 0; margin: var(--gap-xl) 0; }
   .action { display: flex; flex-direction: column; align-items: center; }
   .glass--action { width: var(--action-button); height: var(--action-button); }
+  .action__mark { display: inline-flex; align-items: center; justify-content: center; width: var(--action-button); height: var(--action-button); color: var(--label-on-media); }
+  .action__mark .icon { width: calc(var(--action-button) * 1.168); height: calc(var(--action-button) * 1.168); stroke-width: 0.55; flex: none; }
   .fields { width: 100%; display: flex; flex-direction: column; gap: var(--gap-md); }
   .field { background: var(--surface-on-media); border-radius: var(--radius-surface); padding: var(--gap-md) var(--gap-xl); display: flex; flex-direction: column; gap: 2px; }
   .field__label { font: var(--text-label); color: var(--label-secondary-on-media); }
@@ -135,7 +137,7 @@
     <p class="card__nip05"><svg class="icon"><use href="#i-check"/></svg>alice@example.com</p>
     <ul class="actions">
       <li class="action"><a class="glass glass--action glass--on-media" aria-label="メッセージ"><svg class="icon"><use href="#i-msg"/></svg></a></li>
-      <li class="action"><a class="glass glass--action glass--on-media" aria-label="Zap"><svg class="icon"><use href="#i-bitcoin"/></svg></a></li>
+      <li class="action"><a class="action__mark" aria-label="Zap"><svg class="icon"><use href="#i-bitcoin"/></svg></a></li>
       <li class="action"><button class="glass glass--action glass--on-media" aria-label="共有"><svg class="icon"><use href="#i-share"/></svg></button></li>
       <li class="action"><a class="glass glass--action glass--on-media" aria-label="ノート"><svg class="icon"><use href="#i-notes"/></svg></a></li>
     </ul>

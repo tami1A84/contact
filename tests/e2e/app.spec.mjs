@@ -144,7 +144,8 @@ test('連絡先カード：アクションは2つ（Zap と共有）、色はそ
     const style = await control.evaluate((node) => {
       const computed = getComputedStyle(node);
       const svg = node.querySelector('svg');
-      return { color: computed.color, background: computed.backgroundColor, stroke: svg ? getComputedStyle(svg).stroke : undefined };
+      const box = node.getBoundingClientRect();
+      return { label: node.getAttribute('aria-label'), size: [box.width, box.height], color: computed.color, background: computed.backgroundColor, stroke: svg ? getComputedStyle(svg).stroke : undefined };
     });
     styles.push(style);
   }
@@ -155,7 +156,10 @@ test('連絡先カード：アクションは2つ（Zap と共有）、色はそ
   }
   for (const style of styles) {
     expect(style.color).toBe(styles[0].color);
-    expect(style.background).toBe(styles[0].background);
+    expect(style.size).toEqual([60, 60]);
+    // Zap は、アイコンの丸だけを出す（ガラスの円に入れない。オーナーの依頼、2026-12-26）
+    if (style.label === 'Zap') expect(style.background).toBe('rgba(0, 0, 0, 0)');
+    else expect(style.background).not.toBe('rgba(0, 0, 0, 0)');
     if (style.stroke !== undefined) expect(style.stroke).toBe(styles[0].stroke);
   }
   // Zap のアイコンはビットコイン（オーナーの指示、2026-12-20 20:01 JST）。色は上の比較で、ほかのアイコンと同じ
