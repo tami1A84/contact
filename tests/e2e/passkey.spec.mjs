@@ -86,11 +86,11 @@ test('同じパスキーに複数のアカウントがあるときは、選ん�
   expect((await keyInfoOf(page)).pubkey).toBe(hex('e'));
 });
 
-test('PRFに対応しない端末では、作ろうとしたときに理由を出す', async ({ page, context }) => {
+test('PRFに対応しないパスキーでは、作ろうとしたときに理由を出す', async ({ page, context }) => {
   await useAuthenticator(context, page, { hasPrf: false });
   await page.goto('/');
   await page.getByRole('button', { name: 'パスキーで始める' }).click();
-  await expect(page.getByText('この端末ではパスキーを使えません。iOS 18以降が必要です。')).toBeVisible();
+  await expect(page.getByText('このパスキーでは鍵を開けません。別のパスキーか、iOS 18以降のiPhoneでお試しください。')).toBeVisible();
   await expect(page.getByRole('button', { name: 'パスキーで始める' })).toBeVisible();
   expect(await keyInfoOf(page)).toBeNull();
 });
