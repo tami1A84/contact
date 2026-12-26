@@ -296,6 +296,10 @@ function zapSheetOf(busy, ...children) {
   );
 }
 
+// 金額の書き方は BIP 177（ポストと同じ）：sats とは書かず、整数の前に ₿。1 sat が ₿1 なので、数は変わらない（中の値は sats のまま）
+const AMOUNT_LABEL = '金額（₿）';
+const amountText = (sats) => `₿${sats.toLocaleString('ja-JP')}`;
+
 // 連絡先カードの Zap。金額を入れ、ひとことを入れて、送る（金額に既定の値はない）。送るたびに Face ID で確認する（flow.passkey-signin）。
 // ウォレットが無いときは、請求書をコピーして、外のウォレットで払う。
 function zapSheet({ name, notice: message, zap }) {
@@ -304,7 +308,7 @@ function zapSheet({ name, notice: message, zap }) {
   if (zap?.invoice) {
     return zapSheetOf(busy,
       title(`${name} への請求書`),
-      para(`${sats} sats の請求書です。外のウォレットで払ってください。払っても、この画面は変わりません。`),
+      para(`${amountText(sats)} の請求書です。外のウォレットで払ってください。払っても、この画面は変わりません。`),
       invoiceField(zap.invoice),
       notice(message),
       actionsRow(
@@ -327,23 +331,23 @@ function zapSheet({ name, notice: message, zap }) {
 
 // 送る。金額が数でなければ、文は出さずに金額の欄へ戻す（説明文は置かない）。
 function sendZapFromSheet() {
-  if (actions.submitZap() === 'amount') document.querySelector('input[aria-label="金額（sats）"]')?.focus();
+  if (actions.submitZap() === 'amount') document.querySelector(`input[aria-label="${AMOUNT_LABEL}"]`)?.focus();
 }
 
-// 金額（sats）の欄。既定の金額は置かず、空で始める。数字の入力（iPhone では数字のキーボード）。入力のたびに覚えるだけ（組み直さない）
+// 金額（₿）の欄。既定の金額は置かず、空で始める。数字の入力（iPhone では数字のキーボード）。入力のたびに覚えるだけ（組み直さない）
 function amountField({ busy }) {
   const input = el('input', {
     class: 'keys-input',
     type: 'text',
     inputmode: 'numeric',
-    'aria-label': '金額（sats）',
+    'aria-label': AMOUNT_LABEL,
     autocomplete: 'off',
     autocorrect: 'off',
     disabled: busy,
     oninput: (event) => actions.setZapAmount(event.currentTarget.value),
   });
   input.value = actions.zapAmountText();
-  return el('label', { class: 'sheet__field' }, el('span', { class: 'sheet__label', text: '金額（sats）' }), input);
+  return el('label', { class: 'sheet__field' }, el('span', { class: 'sheet__label', text: AMOUNT_LABEL }), input);
 }
 
 function commentField({ busy }) {
