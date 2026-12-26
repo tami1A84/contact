@@ -24,7 +24,7 @@ Safariのタブで開いた場合も動くようにするが、体験の基準�
 - 高さは `100dvh` と `env(safe-area-inset-*)` で決める。`100vh` は使わない。
 - スクロールするのは文書そのもの（`body`）にする。内側の要素に `overflow: auto` で
   画面全体のスクロールを作らない。こうすると、ステータスバーをタップして先頭へ戻る動きと、
-  ゴムのように伸びる慣性スクロールがそのまま使える。
+  ゴムのように伸びる慣性スクロールがそのまま使える（例外は、パソコンで並べた左の列だけ。`foundation.desktop`）。
 - 押せる要素には `-webkit-tap-highlight-color: transparent` と `touch-action: manipulation`。
 - 連絡先とプロフィールはIndexedDBにキャッシュし、起動したらまずキャッシュを表示してから
   リレーと同期する。初回の同期のあとで `navigator.storage.persist()` を呼ぶ。

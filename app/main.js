@@ -18,6 +18,9 @@ import { closeSheetOnLeave, openAddFromLink, profileEditOpen, syncProfileEdit } 
 import { profileEditScreen } from './screens/profile-edit.js';
 import { rememberPendingAdd, takePendingAdd } from './add-link.js';
 import { followVisualViewport } from './keyboard.js';
+import { DESKTOP, THREE, TWO, deskMode } from './panes.js';
+import { el } from './dom.js';
+import { startShortcuts } from './shortcuts.js';
 
 const app = document.getElementById('app');
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -80,6 +83,85 @@ function openSheets() {
   }
 }
 
+// ── パソコンの画面（foundation.desktop）：リスト・連絡先・カードを、となり合う列に置く。中身は iPhone の画面と同じもの ──
+// どの列も .pane の中に .screen を一つ置く。リストと連絡先の列は、その中でスクロールし、右の画面は文書でスクロールする
+const pane = (name) => el('div', { class: `pane pane--${name}` });
+const panes = { side: pane('side'), list: pane('list'), main: pane('main') };
+let mode = 'one'; // 'one' | 'two' | 'three'（panes.js）
+let listRoute = { name: 'contacts' }; // 最後に開いた一覧
+let shownList = null; // いま一覧の列に出しているもの（場所と状態）
+
+const isList = (route) => ['root', 'welcome', 'lists', 'contacts', 'list', 'add'].includes(route.name);
+const listHref = (route) => (route.name === 'list' ? `#/lists/${encodeURIComponent(route.d)}` : '#/contacts');
+
+function fill(host, { bodyClass, nodes }) {
+  const top = host.firstElementChild?.scrollTop ?? 0;
+  host.replaceChildren(el('div', { class: bodyClass }, ...nodes));
+  return top;
+}
+
+// 右に開いている人の行に印を付ける。自分は「マイカード」の行に付ける
+function markOpen(route) {
+  const href = route.name === 'card' ? `#/p/${route.npub}` : ['me', 'keys', 'profileEdit'].includes(route.name) ? '#/me' : null;
+  for (const row of panes.list.querySelectorAll('a.row')) {
+    if (href && row.getAttribute('href') === href) row.setAttribute('aria-current', 'true');
+    else row.removeAttribute('aria-current');
+  }
+}
+
+// 一覧の列。人を開いても組み直さない（検索の文字とスクロールの位置を残す）。状態が変わったときは組み直し、どちらも戻す
+function paintList(host, route, state) {
+  if (shownList && shownList.host === host && shownList.href === listHref(route) && shownList.state === state) return;
+  const same = shownList?.host === host && shownList.href === listHref(route);
+  const before = same ? host.querySelector('.search input') : null;
+  const typing = before !== null && before === document.activeElement;
+  const top = fill(host, build(route, state));
+  const input = host.querySelector('.search input');
+  if (before?.value && input) {
+    input.value = before.value;
+    input.dispatchEvent(new Event('input'));
+  }
+  if (typing) input?.focus();
+  if (same) host.firstElementChild.scrollTop = top;
+  shownList = { host, href: listHref(route), state };
+}
+
+function paintDesk(route) {
+  const state = getState();
+  if (route.name === 'root' || route.name === 'welcome' || route.name === 'lists' || route.name === 'add') route = { name: 'contacts' };
+  if (isList(route)) listRoute = route;
+  document.body.className = 'desk';
+  const columns = mode === 'three' ? [panes.side, panes.list, panes.main] : [panes.side, panes.main];
+  const sheets = writeSheets(state);
+  if (panes.side.parentNode !== app) shownList = null;
+  for (const node of [...app.childNodes]) if (!columns.includes(node)) node.remove();
+  if (!columns.every((node) => node.parentNode === app)) app.replaceChildren(...columns);
+  app.append(...sheets);
+
+  const focus = document.activeElement?.closest?.('.pane--side') ? document.activeElement.getAttribute('href') : null;
+  const top = fill(panes.side, listsScreen(state));
+  panes.side.firstElementChild.scrollTop = top;
+  panes.side.querySelector(`a.cell[href="${CSS.escape(listHref(listRoute))}"]`)?.setAttribute('aria-current', 'page');
+  if (focus) panes.side.querySelector(`a.cell[href="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+
+  panes.main.dataset.screen = route.name;
+  if (mode === 'three') {
+    paintList(panes.list, listRoute, state);
+    if (isList(route)) panes.main.replaceChildren(el('div', { class: 'screen screen--plain' }, el('p', { class: 'pane__empty', text: '連絡先が選択されていません' })));
+    else fill(panes.main, build(route, state));
+    markOpen(route);
+  } else if (isList(route)) paintList(panes.main, route, state);
+  else {
+    shownList = null;
+    fill(panes.main, build(route, state));
+  }
+}
+
+// 初回の画面と、見つからない場所は、列に分けない
+function modeFor(route) {
+  return getState().me && route.name !== 'notFound' ? deskMode() : 'one';
+}
+
 // 画面を組み直す。動きを見せるときは View Transitions で入れ替える。
 // ブラウザの戻る（左スワイプ）は、ブラウザが動きを描くので、こちらは重ねず、その場で組み直す。
 function render(direction, { animate }) {
@@ -94,18 +176,26 @@ function render(direction, { animate }) {
         replaceHash('#/me');
         return;
       }
-      const { bodyClass, nodes } = build(route, getState());
-      document.body.className = bodyClass;
-      // 書き込みのシートは、どの画面の上にも、状態があるときだけ出す（write-actions.js で開く）
-      app.replaceChildren(...nodes, ...writeSheets(getState()));
+      mode = modeFor(route);
+      if (mode === 'one') {
+        delete document.documentElement.dataset.desk;
+        const { bodyClass, nodes } = build(route, getState());
+        document.body.className = bodyClass;
+        // 書き込みのシートは、どの画面の上にも、状態があるときだけ出す（write-actions.js で開く）
+        app.replaceChildren(...nodes, ...writeSheets(getState()));
+      } else {
+        document.documentElement.dataset.desk = mode;
+        paintDesk(route);
+      }
       openSheets();
-      window.scrollTo(0, direction === 'back' ? (scrollMemory.get(location.hash) ?? 0) : 0);
+      // 列に分けているあいだ、状態が変わっただけなら、右の画面の位置は動かさない
+      if (mode === 'one' || currentHash !== location.hash) window.scrollTo(0, direction === 'back' ? (scrollMemory.get(location.hash) ?? 0) : 0);
       currentHash = location.hash;
     } catch (error) {
       console.error(error);
     }
   };
-  if (animate && direction !== 'init' && document.startViewTransition && !reduceMotion.matches) {
+  if (animate && mode === 'one' && direction !== 'init' && document.startViewTransition && !reduceMotion.matches) {
     document.documentElement.dataset.nav = direction;
     const transition = document.startViewTransition(update);
     activeTransition = transition;
@@ -169,6 +259,24 @@ if (getState().me && (startRoute.name === 'root' || startRoute.name === 'welcome
 // キーボードが出たとき、シートを見えている場所の中に収める（keyboard.js）
 followVisualViewport();
 startHistory();
+// パソコン：ウインドウの幅が変わったら、列の数を替える（foundation.desktop）
+for (const query of [DESKTOP, TWO, THREE]) window.matchMedia(query).addEventListener('change', () => render('none', { animate: false }));
+// 並べて見ているあいだに一覧から別の人を開いたら、置き換える（一人ずつ履歴に残すと、戻るのに何度も押すことになるため）
+panes.list.addEventListener('click', (event) => {
+  if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const href = event.target.closest?.('a.row')?.getAttribute('href');
+  if (!href || !['card', 'me'].includes(parseRoute(location.hash).name)) return;
+  event.preventDefault();
+  replaceHash(href, 'none');
+});
+const listPane = () => (mode === 'three' ? panes.list : mode === 'two' ? panes.main : app);
+startShortcuts({
+  list: () => (listPane().querySelector('.search') ? { area: listPane(), rows: 'a.row' } : null),
+  opens: () => mode === 'three',
+  back: () => (mode === 'one' ? app : panes.main).querySelector('.nav a.glass--circle[href]'),
+  search: () => listPane().querySelector('.search input'),
+  create: () => listPane().querySelector('[aria-label="連絡先に追加"]'),
+});
 // 鍵が残っている人は、保存しておいた連絡先をまず出す（ローカルファースト。保存の読み出しは短い時間までしか待たない）
 if (remembered) await showCachedAccount(remembered.pubkey);
 render('init', { animate: false });

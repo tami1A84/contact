@@ -168,8 +168,8 @@ export function contactsScreen(state, { list = null } = {}) {
       el(
         'footer',
         { class: 'dock' },
-        el('label', { class: 'glass search' }, icon('search'), search),
-        glassCircle({ icon: 'plus', label: '連絡先に追加', onClick: () => openAdd() }),
+        el('label', { class: 'glass search', title: '検索（/）' }, icon('search'), search),
+        glassCircle({ icon: 'plus', label: '連絡先に追加', key: 'N', onClick: () => openAdd() }),
       ),
     ],
   };
