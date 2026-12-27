@@ -6,6 +6,8 @@ import { hexFromNpub } from './bech32.js';
 import { checkSupport, rememberedMe } from './signin.js';
 import { openBlockedWith } from './blocked.js';
 import { openOwn } from './passkey.js';
+import { tellIfRefused } from './signer.js';
+import { followSigner } from './signer-sheets.js';
 import { showCachedAccount, syncAccount } from './sync.js';
 import { welcomeScreen } from './screens/welcome.js';
 import { listsScreen } from './screens/lists.js';
@@ -230,7 +232,8 @@ function applyAddLink() {
   if (npub) openAddFromLink(npub);
 }
 
-openBlockedWith(openOwn);
+openBlockedWith((payload) => tellIfRefused(openOwn(payload)));
+followSigner();
 
 // 残っている鍵があれば、初回の画面は出さずに一覧へ（Face IDは求めない）
 const remembered = rememberedMe();

@@ -133,6 +133,18 @@ test('署名の結果が、作った下書きと合わなければ、送らな�
   assert.equal(stranger.calls.publish.length, 0);
 });
 
+test('拡張機能か署名アプリが理由を持っているときは、その文を出す。送らない', async () => {
+  const refused = harness({
+    events: [signed(ME.sk, { kind: 3, created_at: NOW - 10, tags: [] })],
+    sign: () => {
+      throw Object.assign(new Error('拡張機能が署名しませんでした。'), { name: 'SignerError' });
+    },
+  });
+  const result = await writeChange(follow({ add: FRIEND }), refused.deps);
+  assert.equal(reasonText(result), '拡張機能が署名しませんでした。');
+  assert.equal(refused.calls.publish.length, 0);
+});
+
 test('署名を取り消されたら sign-cancelled、ほかの失敗は sign-failed。どちらも送らない', async () => {
   const latest = signed(ME.sk, { kind: 3, created_at: NOW - 10, tags: [] });
   const cancelled = harness({

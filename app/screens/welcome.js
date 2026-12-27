@@ -8,21 +8,29 @@ import { cleanLine, displayName } from '../format.js';
 import { backupSheet, importSheet } from './keys.js';
 import {
   TEXT,
+  addressText,
+  askAddress,
   askToOpen,
   chooseAccount,
+  countTap,
   dismiss,
   enterWithBackup,
   importFromWelcome,
   openUnknown,
   restoreFromBackup,
+  setAddress,
   signInWithPasskey,
   startWithExistingKey,
   startWithNewPasskey,
+  useExtension,
+  useSignerApp,
 } from '../signin.js';
 
 const UNAVAILABLE = { unsupported: TEXT.unsupported, insecure: TEXT.insecure };
 // シートの見出しは、どの段でも「既存のキーではじめる」（4つのアプリで同じ）
 const SHEET_TITLE = '既存のキーではじめる';
+// 隠した入り口のシート（flow.passkey-signin の「隠した入り口」）
+const OTHER_TITLE = 'ほかの方法ではじめる';
 
 const sheetNotice = (notice) => (notice ? el('p', { class: 'sheet__notice', role: 'status', text: notice }) : null);
 
@@ -117,6 +125,55 @@ function unknownSheet(choice, busy, notice) {
   );
 }
 
+// 隠した入り口：「Nostr Login」（署名アプリの接続先を入れる）と「拡張機能（NIP-07）」
+function otherSheet({ step, waiting }, notice) {
+  const title = el('h2', { id: 'sheet-title', class: 'sheet__title', text: OTHER_TITLE });
+  const cancel = el('button', { class: 'button button--text', type: 'button', onclick: dismiss, text: 'やめる' });
+  if (step !== 'address') {
+    return sheet(
+      { labelledBy: 'sheet-title', oncancel: dismiss },
+      title,
+      sheetNotice(notice),
+      el(
+        'div',
+        { class: 'sheet__actions' },
+        el('button', { class: 'button button--primary', type: 'button', onclick: askAddress, text: 'Nostr Login' }),
+        el('button', { class: 'button button--text', type: 'button', disabled: waiting, onclick: useExtension, text: '拡張機能（NIP-07）' }),
+        cancel,
+      ),
+    );
+  }
+  return sheet(
+    { labelledBy: 'sheet-title', oncancel: dismiss },
+    title,
+    el('input', {
+      class: 'keys-input',
+      type: 'text',
+      inputmode: 'url',
+      value: addressText(),
+      'aria-label': '接続先',
+      placeholder: 'bunker://…',
+      autocomplete: 'off',
+      autocapitalize: 'off',
+      autocorrect: 'off',
+      spellcheck: 'false',
+      enterkeyhint: 'go',
+      disabled: waiting,
+      oninput: (event) => setAddress(event.target.value),
+      onkeydown: (event) => {
+        if (event.key === 'Enter' && !event.isComposing) useSignerApp();
+      },
+    }),
+    sheetNotice(notice),
+    el(
+      'div',
+      { class: 'sheet__actions' },
+      el('button', { class: 'button button--primary', type: 'button', disabled: waiting, onclick: useSignerApp, text: 'サインイン' }),
+      cancel,
+    ),
+  );
+}
+
 // 既存のキーではじめるときの取り込みのシート。バックアップを保存するまで「完了」は押せない（鍵とセキュリティと同じ）
 function keySheet(keys) {
   if (keys.sheet === 'import') return importSheet(keys);
@@ -127,6 +184,7 @@ function keySheet(keys) {
 function choiceSheet(choice, busy, notice) {
   if (choice.kind === 'existing') return existingSheet(busy, notice);
   if (choice.kind === 'ambiguous') return ambiguousSheet(choice, busy);
+  if (choice.kind === 'other') return otherSheet(choice, notice);
   return unknownSheet(choice, busy, notice);
 }
 
@@ -141,7 +199,7 @@ export function welcomeScreen(state) {
     nodes: [
       el(
         'main',
-        { class: 'welcome' },
+        { class: 'welcome', onclick: countTap },
         el(
           'div',
           { class: 'welcome__hero' },
