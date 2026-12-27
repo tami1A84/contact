@@ -4,6 +4,7 @@ import { glassCircle, nav, sheet } from '../components.js';
 import { copyField } from './card.js';
 import * as keys from '../keys.js';
 import * as passkey from '../passkey.js';
+import { otherPubkey } from '../signer.js';
 
 function row(title, onclick, destructive = false) {
   return el(
@@ -155,7 +156,9 @@ export function keysScreen(state) {
   if (open === 'delete') sheetNode = deleteSheet(keyInfo);
   if (open === 'export' && keyInfo) sheetNode = exportSheet({ step: exportStep, busy, notice, secret: keys.shownSecret() });
 
-  const rows = [row('秘密鍵を取り込む', keys.openImport)];
+  // 隠した入り口（signer.js）から入っているときは、秘密鍵がこの端末にないので、サインアウトだけ
+  const elsewhere = otherPubkey() !== null;
+  const rows = elsewhere ? [row('サインアウト', keys.logoutNow)] : [row('秘密鍵を取り込む', keys.openImport)];
   if (keyInfo) {
     rows.push(row('バックアップを保存', keys.saveAccountBackup));
     rows.push(row('秘密鍵を書き出す', keys.openExport));
@@ -171,7 +174,9 @@ export function keysScreen(state) {
         { class: 'page-grouped column' },
         copyField('公開鍵（16進）', state.me.pubkey, state.me.pubkey),
         el('section', { class: 'keys-list' }, ...rows),
-        el('p', { class: 'keys-note', text: '秘密鍵は、この端末の外に送りません。取り込んだ鍵は、パスキーで暗号化してこの端末に保存します。' }),
+        elsewhere
+          ? null
+          : el('p', { class: 'keys-note', text: '秘密鍵は、この端末の外に送りません。取り込んだ鍵は、パスキーで暗号化してこの端末に保存します。' }),
       ),
       sheetNode,
     ].filter(Boolean),

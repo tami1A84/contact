@@ -34,6 +34,7 @@ export const TEXT = Object.freeze({
 });
 
 export function reasonText(result) {
+  if (result?.reason === 'signer') return result.text;
   return TEXT[result?.reason] ?? TEXT.failed;
 }
 
@@ -109,6 +110,8 @@ async function apply(request, deps) {
   try {
     signed = await deps.sign(plan.template);
   } catch (error) {
+    // 拡張機能か署名アプリが理由を持っているとき（signer.js）は、その文を出す
+    if (error?.name === 'SignerError') return fail('signer', { text: error.message });
     return fail(isCancel(error) ? 'sign-cancelled' : 'sign-failed');
   }
   if (!matchesTemplate(signed, plan.template, author)) return fail('bad-signature');

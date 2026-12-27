@@ -1,12 +1,15 @@
 // Nosskey（パスキー）の操作をまとめる。画面は、ここの関数の結果だけを使う（flow.passkey-signin）。
 // 直接モード（createNostrKey）で鍵を作る。秘密鍵の値は、ここから外に出さない。
-import { NosskeyManager, hexToBytes } from './vendor/nostr.js';
+import { hexToBytes } from './vendor/nostr.js';
 import { canCreatePasskey, rpIdFor } from './origin.js';
 import { forgetNwcUri } from './nwc-store.js';
 import { isValidEvent } from './events.js';
+import { Keys, otherPubkey } from './signer.js';
 
 // パスキーの名前（iCloudキーチェーンの一覧に出る）。SDKの初期値（user@example.com）は使わない
 const PASSKEY_USER = { name: '連絡先', displayName: '連絡先' };
+// 書き込む種類。隠した入り口（signer.js）で、署名アプリに先に伝える
+const APP = { name: '連絡先', kinds: [0, 3, 5, 9734, 30000] };
 const IP_ADDRESS = /^\d+(\.\d+){3}$/;
 
 // rpIdはアプリのドメインに固定する。今は実行している場所のホスト名を使う（IPアドレスではパスキーを作れない）。
@@ -26,10 +29,13 @@ function assertCanCreate() {
 let manager = null;
 function nosskey() {
   // キャッシュは60秒。続けて行う操作では、Face IDの確認を1回で済ませる
-  manager ??= new NosskeyManager({
-    cacheOptions: { enabled: true, timeoutMs: 60000 },
-    prfOptions: { rpId: RP_ID, userVerification: 'required', residentKey: 'required', requireResidentKey: true },
-  });
+  manager ??= new Keys(
+    {
+      cacheOptions: { enabled: true, timeoutMs: 60000 },
+      prfOptions: { rpId: RP_ID, userVerification: 'required', residentKey: 'required', requireResidentKey: true },
+    },
+    APP,
+  );
   return manager;
 }
 
@@ -120,9 +126,9 @@ export function backupOf(keyInfo) {
 // ログアウト：今の鍵だけ外す。登録簿は残すので、同じパスキーでまた入れる（ガイド）
 // ウォレットの接続情報は、この端末から消す（オーナーの決定、2026-12-20）。
 export function logout() {
-  const current = nosskey().getCurrentKeyInfo();
+  const pubkey = otherPubkey() ?? nosskey().getCurrentKeyInfo()?.pubkey;
   nosskey().clearCurrentKeyInfo();
-  if (current) forgetNwcUri(current.pubkey);
+  if (pubkey) forgetNwcUri(pubkey);
 }
 
 // この端末からアカウントを消す：登録簿から外す。パスキーは消えない。今の鍵なら、今の鍵も外す
@@ -178,6 +184,7 @@ function hold(running) {
 }
 
 function currentPubkey() {
+  if (otherPubkey()) return otherPubkey();
   const keyInfo = nosskey().getCurrentKeyInfo();
   if (!keyInfo) throw new Error('No current NostrKeyInfo set');
   return keyInfo.pubkey;
@@ -191,6 +198,8 @@ export const openOwn = (payload) =>
 // WebAuthn を開けないことがあるため）。鍵は SDK で60秒キャッシュされるので、リレーを読んだあとの署名では
 // もう一度 Face ID を求めない。戻り値（暗号文）は使わない。
 export function unlockForWrite() {
+  // 拡張機能か署名アプリで入っているときは、署名のたびに、そちらが確かめる（signer.js）
+  if (otherPubkey()) return Promise.resolve('');
   const keyInfo = nosskey().getCurrentKeyInfo();
   if (!keyInfo) return Promise.reject(new Error('No current NostrKeyInfo set'));
   // 進んでいる確認があれば、その終わりを待つ（Safari は、2つ目の確認で1つ目を取り消してしまう）

@@ -449,6 +449,11 @@ a.cell:active { background: var(--surface-pressed); }
   box-sizing: border-box;
   min-height: 100dvh;
   padding: calc(var(--safe-top) + var(--gap-xl)) calc(var(--inset-page) + var(--safe-right)) calc(var(--gap-xl) + var(--safe-bottom)) calc(var(--inset-page) + var(--safe-left));
+  /* 続けて押しても、拡大や文字の選択が起きないように（隠した入り口、flow.passkey-signin） */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .welcome__hero { display: grid; place-content: center; justify-items: center; gap: var(--gap-lg); text-align: center; }
 .welcome__icon { width: var(--icon-welcome); height: var(--icon-welcome); border-radius: var(--radius-app-icon); }
