@@ -225,7 +225,7 @@ function unlockSafely() {
 
 function liveDeps(unlocked) {
   return {
-    route: (pubkey) => relaysFor(pubkey),
+    route: (pubkey) => relaysFor(pubkey, { careful: true }),
     query: (urls, filters) => queryRelays(urls, filters),
     sign: (template) => unlocked.then(() => passkey.signWithCurrentKey(template)),
     publish: (event, urls) => publishEvent(event, urls),

@@ -1,19 +1,32 @@
-// 相手のリレー一覧（kind:10002、NIP-65）を、インデクサーのリレーに問い合わせて取る。
+// 相手のリレー一覧（kind:10002、NIP-65）を、5か所の調べ先（インデクサー）に問い合わせて取る。
 // インデクサーは信用しない前提で、受け取ったイベントは id・署名・作者・種類を確かめてから使う。
 import { isHex64, isValidEvent, newest } from './events.js';
 import { normalizeRelayUrl, queryRelays } from './relay.js';
 
 export { normalizeRelayUrl };
 
-// 関係リストを問い合わせる先（オーナーの指定）
+// 調べるだけに使うリレー（オーナーの指定）。読み・書きの先からは外す
 export const INDEXER_RELAY = 'wss://directory.yabu.me';
 
 // 一覧が取れなかったときに使うリレー（オーナーの指定）
 export const FALLBACK_RELAY = 'wss://yabu.me';
 
+// 関係リストを問い合わせる先。ほかの7つのアプリのアグリゲーターと同じ5か所（foundation.family。オーナーの依頼、2026-12-27）。
+// 1か所だけだと、そこが止まったときに調べられず、古い一覧が返ることもある。まとめて聞き、作者ごとにいちばん新しいものを使う
+export const INDEXER_RELAYS = [
+  INDEXER_RELAY,
+  FALLBACK_RELAY,
+  'wss://purplepag.es',
+  'wss://user.kindpag.es',
+  'wss://indexer.coracle.social',
+];
+// 返事をしない調べ先に、待たされないための長さ。どこかから返事が届いたあと、残りをここまで待つ
+export const NEWER_WAIT_MS = 300; // 頼んだ人の一覧がそろっているとき（もっと新しい版が、ほかにあるかもしれない）
+const MISSING_WAIT_MS = 2000; // まだ見つからない人がいるとき
+
 const RELAY_LIST_KIND = 10002;
 const MAX_RELAYS = 20; // 読み・書きそれぞれの上限
-const MAX_EVENTS = 10; // 1回の問い合わせで受け取る EVENT の上限（検証の負荷を抑える）
+const MAX_EVENTS = 10 * INDEXER_RELAYS.length; // 1回の問い合わせで受け取る EVENT の上限（検証の負荷を抑える）
 const DEFAULT_TIMEOUT_MS = 6000;
 
 // r タグを読みと書きに分ける。印がなければ両方（NIP-65）。知らない印は無視する。
@@ -51,16 +64,24 @@ export function latestRelayList(events, pubkey) {
   return { createdAt: best.created_at, ...parseRelayTags(best.tags) };
 }
 
-// インデクサーに REQ を送り、EOSE までに届いた有効なイベントから一覧を作る。
+// 残りの調べ先を、あと何ミリ秒待つか（relay.js の onAnswer）。
+// careful は、書く前にご自身の一覧を調べるとき。古い一覧で送り先を決めないように、そろっていても長く待つ
+export function waitForOthers(events, authors, { careful = false } = {}) {
+  const found = new Set(events.map((event) => event.pubkey));
+  return !careful && authors.every((pubkey) => found.has(pubkey)) ? NEWER_WAIT_MS : MISSING_WAIT_MS;
+}
+
+// 5か所の調べ先に REQ を送り、EOSE までに届いた有効なイベントから一覧を作る。
 // 見つからない・時間切れ・接続失敗のときは null。どの場合も購読を閉じ、ソケットも閉じる。
 export async function fetchRelayList(
   pubkey,
-  { relay = INDEXER_RELAY, timeoutMs = DEFAULT_TIMEOUT_MS, WebSocketImpl = globalThis.WebSocket } = {},
+  { relays = INDEXER_RELAYS, careful = false, timeoutMs = DEFAULT_TIMEOUT_MS, WebSocketImpl = globalThis.WebSocket } = {},
 ) {
-  if (!normalizeRelayUrl(relay) || !isHex64(pubkey)) return null;
-  const { events } = await queryRelays([relay], [{ kinds: [RELAY_LIST_KIND], authors: [pubkey], limit: 5 }], {
+  if (!isHex64(pubkey)) return null;
+  const { events } = await queryRelays(relays, [{ kinds: [RELAY_LIST_KIND], authors: [pubkey], limit: 5 }], {
     timeoutMs,
     maxEvents: MAX_EVENTS,
+    onAnswer: (found) => waitForOthers(found, [pubkey], { careful }),
     WebSocketImpl,
   });
   return latestRelayList(events, pubkey);
@@ -79,6 +100,7 @@ export async function relaysFor(pubkey, options = {}) {
 }
 
 // ご自身の書き込み先：ご自身の書き込み用リレー（kind:10002 の write）と、yabu.me。インデクサーは含めない（オーナーの指定）。
+// 調べ先に足した3つは、ご自身の一覧に入っていれば、今までどおり普通のリレーとして使う。
 // yabu.me は、ご自身の一覧に入っていなくても送る（オーナーの指示、2026-12-19 20:43）。
 export function writeUrls(route) {
   const indexer = normalizeRelayUrl(INDEXER_RELAY);

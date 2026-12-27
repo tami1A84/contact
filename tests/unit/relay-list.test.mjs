@@ -6,6 +6,7 @@ import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils.js';
 import {
   FALLBACK_RELAY,
   INDEXER_RELAY,
+  INDEXER_RELAYS,
   fetchRelayList,
   isValidRelayListEvent,
   latestRelayList,
@@ -31,11 +32,13 @@ function signed({ sk = AUTHOR_SK, kind = 10002, created_at = 1700000000, tags = 
 // 接続の代わり。送ったものを残し、届いたものを手で流す
 class FakeSocket {
   static last = null;
+  static all = [];
   constructor(url) {
     this.url = url;
     this.sent = [];
     this.closed = false;
     FakeSocket.last = this;
+    FakeSocket.all.push(this);
   }
   send(text) {
     this.sent.push(JSON.parse(text));
@@ -56,8 +59,88 @@ class FakeSocket {
   }
 }
 
-test('問い合わせ先はオーナーの指定どおり、インデクサーの wss://', () => {
+// 調べ先を1つにした読み（接続ごとの動きを見るテストで使う）
+const ONE = { relays: [INDEXER_RELAY], WebSocketImpl: FakeSocket };
+
+// 5か所の調べ先に、それぞれの返事をさせる。answers は、ホスト名 → 返すイベント（null は返事をしない）。書いていない先は、空で返事をする
+function answering(answers) {
+  return class extends FakeSocket {
+    constructor(url) {
+      super(url);
+      setTimeout(() => this.open(), 0);
+    }
+    send(text) {
+      super.send(text);
+      const [type, subId] = JSON.parse(text);
+      const events = answers[new URL(this.url).hostname];
+      if (type !== 'REQ' || events === null) return;
+      for (const event of events ?? []) this.receive(['EVENT', subId, event]);
+      this.receive(['EOSE', subId]);
+    }
+  };
+}
+
+test('問い合わせ先は、ほかの7つのアプリと同じ5か所。読み・書きから外すのは directory.yabu.me', () => {
   assert.equal(INDEXER_RELAY, 'wss://directory.yabu.me');
+  assert.deepEqual(INDEXER_RELAYS, [
+    'wss://directory.yabu.me',
+    'wss://yabu.me',
+    'wss://purplepag.es',
+    'wss://user.kindpag.es',
+    'wss://indexer.coracle.social',
+  ]);
+});
+
+test('fetchRelayList: directory.yabu.me が返事をしなくても、ほかの調べ先の一覧を使い、時間切れまで待たない', async () => {
+  FakeSocket.all = [];
+  const ev = signed({ tags: [['r', 'wss://a.example.com']] });
+  const Socket = answering({ 'directory.yabu.me': null, 'purplepag.es': [ev] });
+  const start = Date.now();
+  const list = await fetchRelayList(AUTHOR, { WebSocketImpl: Socket });
+  assert.deepEqual(list?.write, ['wss://a.example.com/']);
+  assert.ok(Date.now() - start < 1000, `${Date.now() - start}ms`);
+  assert.ok(FakeSocket.all.every((socket) => socket.closed), '返事のない接続も閉じる');
+  assert.ok(FakeSocket.all.every((socket) => socket.sent.every(([type]) => type === 'REQ' || type === 'CLOSE')), '調べ先には何も書かない');
+});
+
+test('fetchRelayList: directory.yabu.me と yabu.me につながらなくても、ほかの調べ先の一覧を使う', async () => {
+  const ev = signed({ tags: [['r', 'wss://a.example.com']] });
+  const Base = answering({ 'user.kindpag.es': [ev] });
+  class Socket extends Base {
+    open() {
+      if (this.url.includes('yabu.me')) this.fail();
+      else super.open();
+    }
+  }
+  assert.deepEqual((await fetchRelayList(AUTHOR, { WebSocketImpl: Socket }))?.write, ['wss://a.example.com/']);
+});
+
+test('fetchRelayList: 調べ先ごとに版が違えば、いちばん新しいものを使う', async () => {
+  const at = (created_at, url) => signed({ created_at, tags: [['r', url]] });
+  const Socket = answering({
+    'directory.yabu.me': [at(100, 'wss://old.example.com')],
+    'yabu.me': [at(200, 'wss://older.example.com')],
+    'indexer.coracle.social': [at(300, 'wss://new.example.com')],
+  });
+  assert.deepEqual(await fetchRelayList(AUTHOR, { WebSocketImpl: Socket }), {
+    createdAt: 300,
+    read: ['wss://new.example.com/'],
+    write: ['wss://new.example.com/'],
+  });
+});
+
+test('書く前の読み（careful）は、古い一覧が先に届いても、遅れて届く新しい一覧を待つ', async () => {
+  const older = signed({ created_at: 100, tags: [['r', 'wss://old.example.com']] });
+  const newer = signed({ created_at: 200, tags: [['r', 'wss://new.example.com']] });
+  const Base = answering({ 'yabu.me': [older], 'directory.yabu.me': [newer], 'purplepag.es': null });
+  class Socket extends Base {
+    send(text) {
+      if (this.url.includes('directory')) setTimeout(() => super.send(text), 700);
+      else super.send(text);
+    }
+  }
+  assert.deepEqual((await relaysFor(AUTHOR, { WebSocketImpl: Socket })).write, ['wss://old.example.com/']);
+  assert.deepEqual((await relaysFor(AUTHOR, { careful: true, WebSocketImpl: Socket })).write, ['wss://new.example.com/']);
 });
 
 test('normalizeRelayUrl: wss:// の URL だけを通す', () => {
@@ -141,7 +224,7 @@ test('latestRelayList: 署名の正しいものの中で最新。同じ時刻な
 test('fetchRelayList: REQ を送り、EOSE までの有効なものから一覧を作り、購読を閉じる', async () => {
   FakeSocket.last = null;
   const ev = signed({ tags: [['r', 'wss://a.example.com', 'read'], ['r', 'wss://b.example.com', 'write']] });
-  const pending = fetchRelayList(AUTHOR, { WebSocketImpl: FakeSocket });
+  const pending = fetchRelayList(AUTHOR, ONE);
   const socket = FakeSocket.last;
   assert.equal(socket.url, normalizeRelayUrl(INDEXER_RELAY));
   socket.open();
@@ -163,7 +246,7 @@ test('fetchRelayList: REQ を送り、EOSE までの有効なものから一覧�
 test('fetchRelayList: 署名が合わないものしか届かなければ null', async () => {
   FakeSocket.last = null;
   const bad = { ...signed({ tags: [['r', 'wss://evil.example.com']] }), sig: '22'.repeat(64) };
-  const pending = fetchRelayList(AUTHOR, { WebSocketImpl: FakeSocket });
+  const pending = fetchRelayList(AUTHOR, ONE);
   const socket = FakeSocket.last;
   socket.open();
   const subId = socket.sent[0][1];
@@ -174,13 +257,13 @@ test('fetchRelayList: 署名が合わないものしか届かなければ null',
 
 test('fetchRelayList: 時間切れと接続の失敗は null で、ソケットを閉じる', async () => {
   FakeSocket.last = null;
-  const slow = fetchRelayList(AUTHOR, { WebSocketImpl: FakeSocket, timeoutMs: 20 });
+  const slow = fetchRelayList(AUTHOR, { ...ONE, timeoutMs: 20 });
   const timedOut = FakeSocket.last;
   timedOut.open();
   assert.equal(await slow, null);
   assert.equal(timedOut.closed, true);
 
-  const failed = fetchRelayList(AUTHOR, { WebSocketImpl: FakeSocket, timeoutMs: 60000 });
+  const failed = fetchRelayList(AUTHOR, { ...ONE, timeoutMs: 60000 });
   const broken = FakeSocket.last;
   broken.fail();
   assert.equal(await failed, null);
@@ -189,7 +272,7 @@ test('fetchRelayList: 時間切れと接続の失敗は null で、ソケット�
 
 test('fetchRelayList: wss:// 以外と、公開鍵の形が違うときは接続しない', async () => {
   FakeSocket.last = null;
-  assert.equal(await fetchRelayList(AUTHOR, { relay: 'ws://relay.example.com', WebSocketImpl: FakeSocket }), null);
+  assert.equal(await fetchRelayList(AUTHOR, { relays: ['ws://relay.example.com'], WebSocketImpl: FakeSocket }), null);
   assert.equal(await fetchRelayList('not-a-pubkey', { WebSocketImpl: FakeSocket }), null);
   assert.equal(FakeSocket.last, null);
 });
@@ -207,7 +290,7 @@ test('ownReadUrls: 読み先と書き先（yabu.me を含む）。インデク�
 test('relaysFor: 一覧が取れなければ FALLBACK_RELAY を読みにも書きにも使う', async () => {
   assert.equal(FALLBACK_RELAY, 'wss://yabu.me');
   FakeSocket.last = null;
-  const pending = relaysFor(AUTHOR, { WebSocketImpl: FakeSocket, timeoutMs: 60000 });
+  const pending = relaysFor(AUTHOR, { ...ONE, timeoutMs: 60000 });
   FakeSocket.last.fail();
   assert.deepEqual(await pending, { source: 'fallback', read: ['wss://yabu.me/'], write: ['wss://yabu.me/'] });
 });
@@ -215,7 +298,7 @@ test('relaysFor: 一覧が取れなければ FALLBACK_RELAY を読みにも書�
 test('relaysFor: 一覧があればそれを使い、空の側だけ FALLBACK_RELAY にする', async () => {
   FakeSocket.last = null;
   const ev = signed({ tags: [['r', 'wss://a.example.com', 'read']] });
-  const pending = relaysFor(AUTHOR, { WebSocketImpl: FakeSocket, timeoutMs: 60000 });
+  const pending = relaysFor(AUTHOR, { ...ONE, timeoutMs: 60000 });
   const socket = FakeSocket.last;
   socket.open();
   const subId = socket.sent[0][1];
