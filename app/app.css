@@ -150,6 +150,26 @@ h1, h2, p { margin: 0; }
   color: var(--label);
 }
 .search input::placeholder { color: var(--label-tertiary); opacity: 1; }
+/* 右端のマイク（iPhone だけ。app/dictate.js）。聞いているあいだは、円を塗る */
+.search__mic {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--hit-min);
+  height: var(--hit-min);
+  margin-right: calc(var(--gap-xs) - var(--gap-lg));
+  color: var(--label-secondary);
+}
+.search__mic::before {
+  content: '';
+  position: absolute;
+  inset: var(--gap-xs);
+  border-radius: var(--radius-control);
+}
+.search__mic > * { position: relative; }
+.search__mic[aria-pressed='true'] { color: var(--label-on-tint); }
+.search__mic[aria-pressed='true']::before { background: var(--tint); }
 .search:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 /* ── 画面の地と、ページの余白（セーフエリアを足す） ── */
