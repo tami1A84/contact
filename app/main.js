@@ -111,6 +111,16 @@ function markOpen(route) {
   }
 }
 
+// 組み直した画面の検索に、前の言葉を入れ直す
+function keepSearch(before, host) {
+  const input = host.querySelector('.search input');
+  if (before?.value && input) {
+    input.value = before.value;
+    input.dispatchEvent(new Event('input'));
+  }
+  return input;
+}
+
 // 一覧の列。人を開いても組み直さない（検索の文字とスクロールの位置を残す）。状態が変わったときは組み直し、どちらも戻す
 function paintList(host, route, state) {
   if (shownList && shownList.host === host && shownList.href === listHref(route) && shownList.state === state) return;
@@ -118,11 +128,7 @@ function paintList(host, route, state) {
   const before = same ? host.querySelector('.search input') : null;
   const typing = before !== null && before === document.activeElement;
   const top = fill(host, build(route, state));
-  const input = host.querySelector('.search input');
-  if (before?.value && input) {
-    input.value = before.value;
-    input.dispatchEvent(new Event('input'));
-  }
+  const input = keepSearch(before, host);
   if (typing) input?.focus();
   if (same) host.firstElementChild.scrollTop = top;
   shownList = { host, href: listHref(route), state };
@@ -183,8 +189,11 @@ function render(direction, { animate }) {
         delete document.documentElement.dataset.desk;
         const { bodyClass, nodes } = build(route, getState());
         document.body.className = bodyClass;
+        // 同じ画面のまま状態が変わっただけなら、検索の言葉を残す（声で入れた言葉が、読み込みの知らせで消えないように）
+        const before = currentHash === location.hash ? app.querySelector('.search input') : null;
         // 書き込みのシートは、どの画面の上にも、状態があるときだけ出す（write-actions.js で開く）
         app.replaceChildren(...nodes, ...writeSheets(getState()));
+        keepSearch(before, app);
       } else {
         document.documentElement.dataset.desk = mode;
         paintDesk(route);

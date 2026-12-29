@@ -25,7 +25,7 @@ materials:
 - 押したときの反応は `:active` で、不透明度か `--surface-pressed` に
   `--dur-fast` で切り替える。ホバーには頼らない。
 - 検索欄は `<input type="search" enterkeyhint="search">` にする。
-  `autocapitalize="off"` と `autocorrect="off"` を付ける。
+  `autocapitalize="off"` と `autocorrect="off"` を付ける。右端にマイク（iPhone だけ。`platform.safari` の「検索のマイク」）。
 - アイコンだけのボタンには `aria-label` を必ず付ける（Obligation）。
 - アイコンは線の太さをそろえた1セット（SVG）を使う。絵文字はアイコンにしない。例外：連絡先カードのノートは、Post のアプリアイコンの画像（pattern.contact-card）。
 - 削除とフォロー解除は、確認のアクションシートを経由する。シートの破壊的な

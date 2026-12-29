@@ -4,6 +4,7 @@ import { avatar, glassCircle, homeScreenNotice, nav, syncNote } from '../compone
 import { compareNames, cleanLine, displayName, npubOf, SECTION_ORDER, sectionKeyOf } from '../format.js';
 import { knownPeople, mayLoadPicture, shownPeople } from '../store.js';
 import { openAdd } from '../write-actions.js';
+import { canDictate, dictate } from '../dictate.js';
 
 const SECTION_THRESHOLD = 20;
 
@@ -156,6 +157,8 @@ export function contactsScreen(state, { list = null } = {}) {
   const main = el('main', { class: 'page-plain column' });
   const render = () => main.replaceChildren(...contentFor(state, people, search.value, list));
   search.addEventListener('input', render);
+  const mic = canDictate() ? el('button', { class: 'search__mic', type: 'button' }, icon('mic')) : null;
+  if (mic) dictate(search, mic, list ? `list:${list.d}` : 'contacts');
   render();
   return {
     bodyClass: 'screen screen--plain',
@@ -168,7 +171,7 @@ export function contactsScreen(state, { list = null } = {}) {
       el(
         'footer',
         { class: 'dock' },
-        el('label', { class: 'glass search', title: '検索（/）' }, icon('search'), search),
+        el('label', { class: 'glass search', title: '検索（/）' }, icon('search'), search, mic),
         glassCircle({ icon: 'plus', label: '連絡先に追加', key: 'N', onClick: () => openAdd() }),
       ),
     ],
