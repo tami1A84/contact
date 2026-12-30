@@ -4,6 +4,7 @@ import { isHex64, latestBy, newest } from './events.js';
 import { ownReadUrls, relaysFor } from './relay-list.js';
 import { queryRelays } from './relay.js';
 import { BLOCKS_KIND } from './blocks.js';
+import { packPlaces, placeKey, placesAfter, profileFilters, unpackPlaces } from './profile-places.js';
 import { DELETION_KIND, LIST_KIND, parseContactList, parseLists, parseProfile } from './read-model.js';
 
 const OWN_LIMIT = 300;
@@ -79,13 +80,33 @@ export function mergeAccountEvents(pubkey, cached, fresh) {
   return { own, profiles };
 }
 
+// 連絡先とリストの中の人の名前と写真（kind:0）。開くたびに全員を読み直さず、リレーごとに、前に読んだあとに変わった分だけを頼む（profile-places.js）。
+// 戻り値の places は、前の記録に、返事のあったリレーの分を足したもの
+async function readProfiles(urls, personKeys, { cached, query, timeoutMs, now }) {
+  const places = unpackPlaces(cached.places);
+  const when = { held: new Set(cached.profiles.map((event) => event.pubkey)), now };
+  const reads = [...new Set(urls)].flatMap((url) => {
+    const batches = [];
+    for (let i = 0; i < personKeys.length; i += PROFILE_BATCH) batches.push({ url, authors: personKeys.slice(i, i + PROFILE_BATCH) });
+    return batches;
+  });
+  const results = await Promise.all(
+    reads.map(async ({ url, authors }) => {
+      const { events, reached } = await query([url], profileFilters(places, url, authors, when), { timeoutMs });
+      const profiles = events.filter((event) => event.kind === 0);
+      return { profiles, after: reached ? placesAfter(places, url, authors, profiles, when) : [] };
+    }),
+  );
+  return { profiles: results.flatMap((result) => result.profiles), places: new Map([...places, ...results.flatMap((result) => result.after)]) };
+}
+
 // 戻り値：{ ok, source, events, blocks, me, hasCard, contacts, people, lists }。
 // blocks は、ご自身のブロックの一覧（kind:10000）。保存は blocked.js がする。
-// events は、読んだものと cached（端末に保存していたもの）を合わせたもの。保存し直すのは、この中身。
+// events は、読んだものと cached（端末に保存していたもの）を合わせたもの。保存し直すのは、この中身（名前と写真を、どこまで読んだかの places も入る）。
 // contacts は連絡先（kind:3）の人。people は連絡先とリストの中の人（連絡先でない人も入る）。
 // hasCard は、ご自身のマイカード（kind:0）が見つかったか。lists は、消したもの（kind:5）を外して返す。
 // どのリレーからも返事がなければ ok は false
-export async function loadAccount(pubkey, { relays = relaysFor, query = queryRelays, timeoutMs, cached = null } = {}) {
+export async function loadAccount(pubkey, { relays = relaysFor, query = queryRelays, timeoutMs, cached = null, now = () => Math.floor(Date.now() / 1000) } = {}) {
   if (!isHex64(pubkey)) return { ok: false };
   const route = await relays(pubkey);
   // 自分の情報（0・3・30000、消した依頼の kind:5）は、読み先と書き先の両方から読む。書き先には yabu.me も入る（書いたものは書き先にだけ届くため。issue #24）
@@ -103,17 +124,11 @@ export async function loadAccount(pubkey, { relays = relaysFor, query = queryRel
   const ownEvents = own.events.filter((event) => event.pubkey === pubkey);
   // リストの中の人は、連絡先でなくても名前を読む（一覧の人数と、中に出す人を合わせるため）
   const { personKeys } = peopleOf(ownEvents);
-
-  const batches = [];
-  for (let i = 0; i < personKeys.length; i += PROFILE_BATCH) batches.push(personKeys.slice(i, i + PROFILE_BATCH));
-  const results = await Promise.all(
-    batches.map((authors) => query(route.read, [{ kinds: [0], authors, limit: authors.length }], { timeoutMs })),
-  );
-  const fresh = {
-    own: ownEvents,
-    profiles: results.flatMap((result) => result.events).filter((event) => event.kind === 0),
-  };
-  const events = mergeAccountEvents(pubkey, cached ?? EMPTY, fresh);
+  const { profiles, places } = await readProfiles(route.read, personKeys, { cached: cached ?? EMPTY, query, timeoutMs, now: now() });
+  const merged = mergeAccountEvents(pubkey, cached ?? EMPTY, { own: ownEvents, profiles });
+  // どこまで読んだかは、いまのリレーと、名前を残した人の組だけを残す
+  const kept = new Set(route.read.flatMap((url) => merged.profiles.map((event) => placeKey(url, event.pubkey))));
+  const events = { ...merged, places: packPlaces(new Map([...places].filter(([key]) => kept.has(key)))) };
   const blocks = ownEvents.filter((event) => event.kind === BLOCKS_KIND);
   return { ok: true, source: route.source, events, blocks, ...assembleAccount(pubkey, events) };
 }

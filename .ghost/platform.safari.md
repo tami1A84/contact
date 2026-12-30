@@ -28,6 +28,8 @@ Safariのタブで開いた場合も動くようにするが、体験の基準�
 - 押せる要素には `-webkit-tap-highlight-color: transparent` と `touch-action: manipulation`。
 - 連絡先とプロフィールはIndexedDBにキャッシュし、起動したらまずキャッシュを表示してから
   リレーと同期する。初回の同期のあとで `navigator.storage.persist()` を呼ぶ。
+  連絡先の人の名前と写真は、リレーと人ごとに「どこまで読んだか」を端末に残し、変わった分だけを頼む（6時間分は重ねる）。1日に一度と、初めて読む人・リレー、端末に名前がない人は、まるごと読む。
+  リレーが最後まで返事をしたときだけ、先へ進める（オーナーの依頼、2026-12-30。`app/profile-places.js`）。
 - Safariのタブで開いている場合（`navigator.standalone !== true` かつ
   `display-mode: browser`）は、一覧の最下部に一度だけ「ホーム画面に追加すると、
   データが消えにくくなります」と案内する（閉じたら二度と出さない）。理由：ホーム画面に

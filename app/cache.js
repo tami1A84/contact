@@ -56,7 +56,8 @@ export function defaultStore() {
 
 const wellFormed = (list) => (Array.isArray(list) ? list.filter(isWellFormed) : []);
 
-const serialize = (pubkey, own, profiles) => JSON.stringify({ v: VERSION, pubkey, own, profiles });
+// places は、名前と写真をどこまで読んだか（profile-places.js）。版を上げなくてよい（古い記録には無いので、空として読む）
+const serialize = (pubkey, own, profiles, places) => JSON.stringify({ v: VERSION, pubkey, own, profiles, places });
 
 // 保存したものを読む。壊れている・版が違う・鍵が違う・読めないときは null（リレーから読む）
 export async function readCache(pubkey, store = defaultStore()) {
@@ -66,21 +67,21 @@ export async function readCache(pubkey, store = defaultStore()) {
     if (typeof raw !== 'string') return null;
     const data = JSON.parse(raw);
     if (!data || typeof data !== 'object' || data.v !== VERSION || data.pubkey !== pubkey) return null;
-    return { own: wellFormed(data.own), profiles: wellFormed(data.profiles) };
+    return { own: wellFormed(data.own), profiles: wellFormed(data.profiles), places: Array.isArray(data.places) ? data.places : [] };
   } catch {
     return null;
   }
 }
 
-// 保存する。大きすぎるときは、プロフィールを後ろから減らす（自分の情報と連絡先の一覧は残す）。
+// 保存する。大きすぎるときは、プロフィールを後ろから減らす（自分の情報と連絡先の一覧は残す。減らした人は、次にまるごと読む）。
 // 保存できたら true。保存できなくても、画面はそのまま使える（次に読み直したときに保存し直す）
-export async function writeCache(pubkey, { own, profiles }, store = defaultStore()) {
+export async function writeCache(pubkey, { own, profiles, places }, store = defaultStore()) {
   if (!isHex64(pubkey) || !store) return false;
   let kept = profiles;
-  let text = serialize(pubkey, own, kept);
+  let text = serialize(pubkey, own, kept, places);
   while (text.length > MAX_CHARS && kept.length > 0) {
     kept = kept.slice(0, Math.floor(kept.length / 2));
-    text = serialize(pubkey, own, kept);
+    text = serialize(pubkey, own, kept, places);
   }
   if (text.length > MAX_CHARS) return false;
   try {
