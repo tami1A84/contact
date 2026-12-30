@@ -17,7 +17,7 @@ import { npubFromHex } from './bech32.js';
 import { cleanLine } from './format.js';
 import { personKeyFrom } from './person-key.js';
 import { startScan, stopScan } from './qr-scan.js';
-import { MAX_COMMENT_CHARS, choosePaymentPath, parseSatsInput, sendZap, zapFailureText } from './zap.js';
+import { MAX_COMMENT_CHARS, choosePaymentPath, isPaymentUncertain, parseSatsInput, sendZap, zapFailureText } from './zap.js';
 import { checkWalletConnection, parseNwcUri, payInvoiceWithNwc } from './nwc.js';
 import { payWithWebln, weblnAvailable } from './webln.js';
 import { forgetNwcUri, loadNwcUri, saveNwcUri } from './nwc-store.js';
@@ -600,7 +600,7 @@ export function setZapComment(text) {
 export function submitZap() {
   const { me } = getState();
   const current = writeNow();
-  if (!me || current.sheet !== 'zap' || current.zap.sending || current.zap.invoice) return;
+  if (!me || current.sheet !== 'zap' || current.zap.sending || current.zap.invoice || current.zap.uncertain) return;
   const lud16 = cleanLine(knownPeople(getState()).get(current.pubkey)?.lud16, 254);
   if (!lud16) {
     patchWrite({ notice: TEXT.noLightning });
@@ -640,7 +640,8 @@ export function submitZap() {
     },
     (error) => {
       if (run !== zapRun) return;
-      patchWrite({ zap: { ...writeNow().zap, sending: false }, notice: zapFailureText(error) });
+      // 払えたかどうか分からないときは、もう一度送れないようにする（二重に払わないため。ウォレットで確かめてから、閉じて開き直す。ポストと同じ）
+      patchWrite({ zap: { ...writeNow().zap, sending: false, uncertain: isPaymentUncertain(error) }, notice: zapFailureText(error) });
     },
   );
 }

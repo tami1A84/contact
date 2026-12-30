@@ -10,7 +10,7 @@ const SENDER_PUB = publicKeyOf(SENDER_SECRET);
 const RECIPIENT_PUB = publicKeyOf('0'.repeat(62) + '32');
 const NOSTR_PUB = publicKeyOf('0'.repeat(62) + '33');
 const RELAY = 'wss://relay.example.com/';
-const PR = 'lnbc100n1pjzap0000000000000000000000000000000000000000000000000';
+const PR = 'lnbc210n1pjzap0000000000000000000000000000000000000000000000000';
 const PREIMAGE = 'ef'.repeat(32);
 const DEFAULT_TEXT = 'Zap を送れませんでした。もう一度お試しください。';
 
@@ -114,7 +114,7 @@ test('払えたか分からないときは、ウォレットで確かめるよ�
 test('知っている理由はすべて、既定の文ではない文になる', () => {
   const codes = [
     'bad-amount', 'amount-range', 'bad-range', 'bad-address', 'not-pay-endpoint', 'network', 'http', 'service',
-    'bad-json', 'bad-callback', 'bad-invoice', 'invalid-invoice', 'bad-zap-request', 'no-relay', 'comment-too-long',
+    'bad-json', 'bad-callback', 'bad-invoice', 'invoice-amount', 'invalid-invoice', 'bad-zap-request', 'no-relay', 'comment-too-long',
     'bad-pubkey', 'invalid-uri', 'relay-unreachable', 'rejected', 'timeout', 'wallet-error', 'bad-response',
     'webln-missing', 'webln-no-preimage',
   ];

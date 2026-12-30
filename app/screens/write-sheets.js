@@ -323,7 +323,7 @@ function zapSheet({ name, notice: message, zap }) {
     commentField({ busy }),
     notice(message),
     actionsRow(
-      button({ label: busy ? '送信中…' : '送る', primary: true, disabled: busy, onclick: sendZapFromSheet }),
+      button({ label: busy ? '送信中…' : '送る', primary: true, disabled: busy || Boolean(zap?.uncertain), onclick: sendZapFromSheet }),
       button({ label: 'やめる', disabled: busy, onclick: actions.closeWrite }),
     ),
   );
