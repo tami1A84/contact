@@ -7,6 +7,7 @@ import { checkSupport, rememberedMe } from './signin.js';
 import { openBlockedWith } from './blocked.js';
 import { openOwn } from './passkey.js';
 import { tellIfRefused } from './signer.js';
+import { watchOtherTabs } from './other-tab.js';
 import { followSigner } from './signer-sheets.js';
 import { retireLines } from './sockets.js';
 import { showCachedAccount, syncAccount } from './sync.js';
@@ -244,6 +245,7 @@ function applyAddLink() {
 
 openBlockedWith((payload) => tellIfRefused(openOwn(payload)));
 followSigner();
+watchOtherTabs(() => getState().me?.pubkey ?? null);
 
 // 残っている鍵があれば、初回の画面は出さずに一覧へ（Face IDは求めない）
 const remembered = rememberedMe();

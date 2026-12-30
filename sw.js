@@ -1,6 +1,6 @@
 // 画面の骨組みを端末に保存し、オフラインでも起動できるようにする。
 // 通信できるときは新しいものを取りにいき、失敗したときだけ保存した版を使う。
-const CACHE = 'contacts-shell-v17';
+const CACHE = 'contacts-shell-v18';
 // 512px のアイコンは、ホーム画面に入れるときに manifest から読むだけなので、入れない
 const SHELL = [
   './',
@@ -36,6 +36,7 @@ const SHELL = [
   './app/screens/keys.js',
   './app/passkey.js',
   './app/origin.js',
+  './app/other-tab.js',
   './app/signin.js',
   './app/signer.js',
   './app/signer-sheets.js',
