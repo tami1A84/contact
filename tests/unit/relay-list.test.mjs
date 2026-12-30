@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { schnorr } from '@noble/curves/secp256k1.js';
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -15,6 +15,7 @@ import {
   parseRelayTags,
   relaysFor,
 } from '../../app/relay-list.js';
+import { retireLines } from '../../app/sockets.js';
 
 // 検証（app/relay-list.js とその中の vendor）とは別の実装（@noble の本体）で署名を作る
 const AUTHOR_SK = randomBytes(32);
@@ -59,6 +60,9 @@ class FakeSocket {
   }
 }
 
+// 読みの接続は、続けて使うために少し残る。次のテストには残さない
+afterEach(() => retireLines(FakeSocket));
+
 // 調べ先を1つにした読み（接続ごとの動きを見るテストで使う）
 const ONE = { relays: [INDEXER_RELAY], WebSocketImpl: FakeSocket };
 
@@ -99,7 +103,8 @@ test('fetchRelayList: directory.yabu.me が返事をしなくても、ほかの�
   const list = await fetchRelayList(AUTHOR, { WebSocketImpl: Socket });
   assert.deepEqual(list?.write, ['wss://a.example.com/']);
   assert.ok(Date.now() - start < 1000, `${Date.now() - start}ms`);
-  assert.ok(FakeSocket.all.every((socket) => socket.closed), '返事のない接続も閉じる');
+  retireLines(Socket); // 読みが残っていなければ、ここで閉じる
+  assert.ok(FakeSocket.all.every((socket) => socket.closed), '返事のない読みも、残さない');
   assert.ok(FakeSocket.all.every((socket) => socket.sent.every(([type]) => type === 'REQ' || type === 'CLOSE')), '調べ先には何も書かない');
 });
 
@@ -240,6 +245,7 @@ test('fetchRelayList: REQ を送り、EOSE までの有効なものから一覧�
     write: ['wss://b.example.com/'],
   });
   assert.deepEqual(socket.sent.at(-1), ['CLOSE', subId]);
+  retireLines(FakeSocket); // 読みが残っていなければ、ここで閉じる
   assert.equal(socket.closed, true);
 });
 
