@@ -21,7 +21,8 @@ const WALLET_SECRET = '0'.repeat(62) + '51';
 const WALLET_PUB = publicKeyOf(WALLET_SECRET);
 const CLIENT_SECRET = 'cd'.repeat(32); // NWC の接続情報の秘密（この端末だけに残る）
 const NWC_URI = `nostr+walletconnect://${WALLET_PUB}?relay=${encodeURIComponent(`wss://${NWC_HOST}/`)}&secret=${CLIENT_SECRET}`;
-const INVOICE = 'lnbc100n1pjzapzap0000000000000000000000000000000000000000000000000';
+// 窓口は、頼まれた金額（msat）ちょうどの請求書を返す
+const invoiceFor = (msat) => `lnbc${Number(msat) / 100}n1pjzapzap0000000000000000000000000000000000000000000000000`;
 const PREIMAGE = 'ab'.repeat(32);
 const ALICE_NPUB = npubFromHex(ALICE.pubkey);
 const BOB_NPUB = npubFromHex(BOB.pubkey);
@@ -56,7 +57,7 @@ async function routeLightning(page, calls) {
     }
     if (url.pathname === '/lnurlp/cb') {
       calls.push(Object.fromEntries(url.searchParams));
-      return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify({ pr: INVOICE }) });
+      return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify({ pr: invoiceFor(url.searchParams.get('amount')) }) });
     }
     return route.fulfill({ status: 404, headers, body: '{}' });
   });
@@ -184,7 +185,7 @@ test('Zap：NWC で払う。依頼は署名して相手の読み先へ、払い�
     expect(request.tags).toContainEqual(['p', WALLET_PUB]);
     expect(request.content).toContain('?iv=');
   }
-  expect(wallet.paid).toEqual([INVOICE]);
+  expect(wallet.paid).toEqual([invoiceFor(250_000)]);
   for (const relay of [yabu, indexer]) {
     expect(relay.published.filter((event) => event.kind === 23194)).toEqual([]);
   }
@@ -225,7 +226,7 @@ test('Zap：NIP-44 だけのウォレットでも払える。案内（kind 13194
   expect(wallet.requests).toHaveLength(1);
   expect(wallet.requests[0].tags).toContainEqual(['encryption', 'nip44_v2']);
   expect(wallet.schemesUsed).toEqual(['nip44_v2']);
-  expect(wallet.paid).toEqual([INVOICE]);
+  expect(wallet.paid).toEqual([invoiceFor(250_000)]);
   expect(errors).toEqual([]);
 });
 
@@ -246,14 +247,14 @@ test('Zap：ウォレットがないときは、請求書を見せてコピー�
   const before = faceIds();
   await sheet.getByRole('button', { name: '送る', exact: true }).click();
   await expect(sheet.getByRole('heading', { name: 'Alice Example への請求書' })).toBeVisible();
-  await expect(sheet.getByRole('textbox', { name: '請求書' })).toHaveValue(INVOICE);
+  await expect(sheet.getByRole('textbox', { name: '請求書' })).toHaveValue(invoiceFor(100_000));
   await expect(sheet).toContainText('払っても、この画面は変わりません');
   expect(faceIds() - before).toBe(1);
   await sheet.screenshot({ path: testInfo.outputPath('05-invoice.png') });
 
   await sheet.getByRole('button', { name: 'コピー', exact: true }).click();
   await expect(sheet.getByRole('status')).toContainText('コピーしました');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(INVOICE);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(invoiceFor(100_000));
   expect(lightning).toHaveLength(1);
   expect(errors).toEqual([]);
 });
@@ -299,7 +300,7 @@ test('Zap：ブラウザのウォレット（WebLN）で払う。続けて送っ
     await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 15000 });
     expect(faceIds() - before, `送る ${round} 回目`).toBe(1);
   }
-  expect(await page.evaluate(() => window.__weblnPaid)).toEqual([INVOICE, INVOICE]);
+  expect(await page.evaluate(() => window.__weblnPaid)).toEqual([invoiceFor(250_000), invoiceFor(1_200_000)]);
   expect(lightning).toHaveLength(2);
   // 入れた金額が、そのまま窓口に渡る（ボタンの金額ではない）。2 回目は前の金額を引き継がない
   expect(lightning.map((call) => call.amount)).toEqual(['250000', '1200000']);

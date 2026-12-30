@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ZapError, buildZapRequestTemplate, choosePaymentPath, parseSatsInput, satsToMsat, sendZap } from '../../app/zap.js';
+import { ZapError, buildZapRequestTemplate, choosePaymentPath, parseSatsInput, satsToMsat, isPaymentUncertain, sendZap } from '../../app/zap.js';
 import { LnurlError } from '../../app/lnurl.js';
 import { isValidEvent } from '../../app/events.js';
 import { publicKeyOf, signWithSecret } from '../../app/local-sign.js';
@@ -10,7 +10,7 @@ const SENDER_PUB = publicKeyOf(SENDER_SECRET);
 const RECIPIENT_PUB = publicKeyOf('0'.repeat(62) + '12');
 const NOSTR_PUB = publicKeyOf('0'.repeat(62) + '13');
 const RELAY = 'wss://relay.example.com/';
-const PR = 'lnbc21n1pjzap0000000000000000000000000000000000000000000000000';
+const PR = 'lnbc210n1pjzap0000000000000000000000000000000000000000000000000';
 
 function mockFetch(payParams) {
   const calls = [];
@@ -118,7 +118,7 @@ test('送る：相手が Zap の記録を受けないときは、依頼に署名
     recipientLud16: 'alice@alice.example.com',
     recipientPubkey: RECIPIENT_PUB,
     senderPubkey: SENDER_PUB,
-    sats: 100,
+    sats: 21,
     comment: 'hi',
     relays: [RELAY],
     signEvent: async () => {
@@ -173,4 +173,35 @@ test('送る：支払いが失敗したら、その失敗を返す', async () =>
     }),
     /wallet-down/,
   );
+});
+
+test('送る：請求書の金額が、入れた金額と違うとき・書いていないときは、ウォレットに渡さない', async () => {
+  for (const pr of ['lnbc10m1pjzap0000', 'lnbc220n1pjzap0000', 'lnbc1pjzap0000']) {
+    const paid = [];
+    const fetchImpl = async (url) => ({
+      ok: true,
+      status: 200,
+      json: async () => (String(url).includes('/.well-known/') ? { tag: 'payRequest', callback: 'https://pay.example.com/cb', minSendable: 1000, maxSendable: 100_000_000, metadata: '[]' } : { pr }),
+    });
+    await assert.rejects(
+      sendZap({
+        recipientLud16: 'alice@alice.example.com',
+        recipientPubkey: RECIPIENT_PUB,
+        senderPubkey: SENDER_PUB,
+        sats: 21,
+        relays: [RELAY],
+        signEvent: async () => assert.fail('署名は要らない'),
+        pay: async (invoice) => paid.push(invoice),
+        fetchImpl,
+      }),
+      (e) => e.code === 'invoice-amount',
+    );
+    assert.deepEqual(paid, [], pr);
+  }
+});
+
+test('払えたか分からない失敗だけを見分ける（二重に払わないため）', () => {
+  for (const code of ['timeout', 'bad-response', 'webln-no-preimage']) assert.equal(isPaymentUncertain({ code }), true, code);
+  for (const code of ['wallet-error', 'relay-unreachable', 'invoice-amount', 'network']) assert.equal(isPaymentUncertain({ code }), false, code);
+  assert.equal(isPaymentUncertain(new Error('x')), false);
 });
