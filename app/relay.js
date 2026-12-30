@@ -1,6 +1,7 @@
 // リレーへの問い合わせ。読むための REQ と CLOSE だけを送る。EVENT は送らない（読み込みだけ）。
 // 届いたイベントは、形・id・署名を確かめ、頼んだ条件に合うものだけを集める。
 import { isValidEvent } from './events.js';
+import { readFrom } from './sockets.js';
 
 const MAX_RELAYS = 20;
 const DEFAULT_TIMEOUT_MS = 8000;
@@ -29,53 +30,47 @@ function matchesAny(filters, event) {
 }
 
 // 複数のリレーに同じ REQ を送り、EOSE・切断・時間切れまでに届いた、確かめ済みのイベントを集める。
+// 接続は、リレーごとに1本を、ほかの読みと分け合う（sockets.js）。断られたリレー（CLOSED）は、時間切れまで待たない。
+// urgent は、書く前の読みのように、画面が待っているもの（順番の先頭に入れる）。
 // 戻り値は { events, reached }。reached は EOSE を返したリレーの数（0 なら、どこにも届かなかった）。
 // onAnswer は、リレーの返事（EOSE）が届くたびに、それまでに届いたイベントで呼ぶ。残りのリレーをあと何ミリ秒待つかを返す
 // （いちばん早い締め切りで終える）。返さなければ、全部のリレーが終わるか、時間切れまで待つ。
 export function queryRelays(
   relays,
   filters,
-  { timeoutMs = DEFAULT_TIMEOUT_MS, maxEvents = DEFAULT_MAX_EVENTS, onAnswer = null, WebSocketImpl = globalThis.WebSocket } = {},
+  { timeoutMs = DEFAULT_TIMEOUT_MS, maxEvents = DEFAULT_MAX_EVENTS, onAnswer = null, urgent = false, WebSocketImpl = globalThis.WebSocket } = {},
 ) {
   const urls = [...new Set((relays ?? []).map(normalizeRelayUrl).filter(Boolean))].slice(0, MAX_RELAYS);
   if (urls.length === 0 || !Array.isArray(filters) || filters.length === 0) {
     return Promise.resolve({ events: [], reached: 0 });
   }
   return new Promise((resolve) => {
-    const subId = `read-${Math.random().toString(36).slice(2, 10)}`;
     const events = new Map();
-    const sockets = [];
+    const reads = [];
     let reached = 0;
     let waiting = urls.length;
     let finished = false;
-    let timer = null;
     let endsAt = Date.now() + timeoutMs;
 
-    const finish = () => {
+    const finish = ({ silent = false } = {}) => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
-      for (const socket of sockets) {
-        // 開いている接続にだけ CLOSE を送る（閉じた接続に送ると、ブラウザがエラーを出す）
-        if (socket.readyState === 1) {
-          try {
-            socket.send(JSON.stringify(['CLOSE', subId]));
-          } catch {
-            // 送れなくても、結果は変わらない
-          }
-        }
-        try {
-          socket.close();
-        } catch {
-          // 閉じられなくても結果は変わらない
-        }
-      }
+      for (const read of reads) read.stop({ silent });
       resolve({ events: [...events.values()], reached });
     };
-    const settle = () => {
-      waiting -= 1;
-      if (waiting === 0) finish();
+    // 時間切れ。リレーは返事をしているのに、順番を待たされた読みがあれば、一度だけ、同じ長さを足す
+    let extended = false;
+    const expire = () => {
+      if (extended || !reads.some((read) => read.queued())) {
+        finish({ silent: true });
+        return;
+      }
+      extended = true;
+      endsAt = Date.now() + timeoutMs;
+      timer = setTimeout(expire, timeoutMs);
     };
+    let timer = setTimeout(expire, timeoutMs);
 
     const answered = () => {
       reached += 1;
@@ -83,46 +78,17 @@ export function queryRelays(
       if (typeof rest !== 'number' || Date.now() + rest >= endsAt) return;
       endsAt = Date.now() + rest;
       clearTimeout(timer);
-      timer = setTimeout(finish, rest);
+      timer = setTimeout(() => finish(), rest);
     };
-
-    timer = setTimeout(finish, timeoutMs);
-    for (const url of urls) {
-      let socket;
-      try {
-        socket = new WebSocketImpl(url);
-      } catch {
-        settle();
-        continue;
-      }
-      sockets.push(socket);
-      let done = false;
-      const doneHere = () => {
-        if (done) return;
-        done = true;
-        settle();
-      };
-      socket.onopen = () => socket.send(JSON.stringify(['REQ', subId, ...filters]));
-      socket.onmessage = (message) => {
-        if (done) return;
-        let data;
-        try {
-          data = JSON.parse(message.data);
-        } catch {
-          return;
-        }
-        if (!Array.isArray(data) || data[1] !== subId) return;
-        if (data[0] === 'EOSE') {
-          answered();
-          doneHere();
-        } else if (data[0] === 'EVENT' && events.size < maxEvents) {
-          const event = data[2];
-          if (isValidEvent(event) && matchesAny(filters, event)) events.set(event.id, event);
-        }
-      };
-      socket.onerror = doneHere;
-      socket.onclose = doneHere;
-    }
-    if (waiting === 0) finish();
+    const onEnd = (answeredHere) => {
+      if (finished) return;
+      if (answeredHere) answered();
+      waiting -= 1;
+      if (waiting === 0) finish();
+    };
+    const onEvent = (event) => {
+      if (events.size < maxEvents && isValidEvent(event) && matchesAny(filters, event)) events.set(event.id, event);
+    };
+    for (const url of urls) reads.push(readFrom(url, filters, { onEvent, onEnd, urgent, WebSocketImpl }));
   });
 }

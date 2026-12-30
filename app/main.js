@@ -8,6 +8,7 @@ import { openBlockedWith } from './blocked.js';
 import { openOwn } from './passkey.js';
 import { tellIfRefused } from './signer.js';
 import { followSigner } from './signer-sheets.js';
+import { retireLines } from './sockets.js';
 import { showCachedAccount, syncAccount } from './sync.js';
 import { welcomeScreen } from './screens/welcome.js';
 import { listsScreen } from './screens/lists.js';
@@ -288,6 +289,13 @@ startShortcuts({
   back: () => (mode === 'one' ? app : panes.main).querySelector('.nav a.glass--circle[href]'),
   search: () => listPane().querySelector('.search input'),
   create: () => listPane().querySelector('[aria-label="連絡先に追加"]'),
+});
+// 画面が隠れて戻ったら、これからの読みは新しくつなぐ（iOS は裏に回ると接続を切るため。platform.safari）
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') retireLines();
+});
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) retireLines();
 });
 // 鍵が残っている人は、保存しておいた連絡先をまず出す（ローカルファースト。保存の読み出しは短い時間までしか待たない）
 if (remembered) await showCachedAccount(remembered.pubkey);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import { queryRelays } from '../../app/relay.js';
+import { retireLines } from '../../app/sockets.js';
 import { keyFromSeed, signed } from '../support/signing.mjs';
 
 const ALICE = keyFromSeed(0x11);
@@ -32,6 +33,9 @@ class FakeSocket {
   }
 }
 
+// 読みの接続は、続けて使うために少し残る。次のテストには残さない
+afterEach(() => retireLines(FakeSocket));
+
 test('各リレーに同じ REQ を送り、EOSE までのイベントを合わせて、購読を閉じる（送るのは REQ と CLOSE だけ）', async () => {
   FakeSocket.instances = [];
   const event = signed(ALICE.sk, { kind: 0, content: '{}' });
@@ -46,12 +50,13 @@ test('各リレーに同じ REQ を送り、EOSE までのイベントを合わ�
   assert.deepEqual(first.sent[0], ['REQ', subId, FILTER]);
   first.receive(['EVENT', subId, event]);
   first.receive(['EOSE', subId]);
-  second.receive(['EOSE', subId]);
+  second.receive(['EOSE', second.sent[0][1]]);
   const result = await pending;
+  retireLines(FakeSocket); // 読みが残っていなければ、ここで閉じる
   assert.equal(result.reached, 2);
   assert.deepEqual(result.events, [event]);
   for (const socket of [first, second]) {
-    assert.deepEqual(socket.sent.at(-1), ['CLOSE', subId]);
+    assert.deepEqual(socket.sent.at(-1), ['CLOSE', socket.sent[0][1]]);
     assert.equal(socket.closed, true);
     assert.ok(socket.sent.every((message) => message[0] === 'REQ' || message[0] === 'CLOSE'));
   }
@@ -75,7 +80,7 @@ test('EOSE が来なければ時間切れで空の結果を返し、接続は閉
   FakeSocket.instances = [];
   const result = await queryRelays(['wss://r1.example.test'], [FILTER], { WebSocketImpl: FakeSocket, timeoutMs: 20 });
   assert.deepEqual(result, { events: [], reached: 0 });
-  assert.equal(FakeSocket.instances[0].closed, true);
+  assert.equal(FakeSocket.instances[0].closed, true, '何も聞こえない接続は、残さない');
 });
 
 test('wss:// でない URL はつながない。ひとつもなければ、すぐ空の結果', async () => {
