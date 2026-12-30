@@ -1,6 +1,7 @@
 // 画面の骨組みを端末に保存し、オフラインでも起動できるようにする。
-// 通信できるときは新しいものを取りにいき、失敗したときだけ保存した版を使う。
-const CACHE = 'contacts-shell-v18';
+// 通信できるときは新しいものを取りにいき、届かない・遅いとき（SLOW_MS）だけ保存した版を使う。
+const CACHE = 'contacts-shell-v19';
+const SLOW_MS = 3000;
 // 512px のアイコンは、ホーム画面に入れるときに manifest から読むだけなので、入れない
 const SHELL = [
   './',
@@ -90,15 +91,23 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
-  event.respondWith(
-    fetch(request)
-      .then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(request, copy));
-        }
-        return response;
-      })
-      .catch(() => caches.match(request).then((hit) => hit || caches.match('./index.html'))),
-  );
+  event.respondWith(respond(event));
 });
+
+async function respond(event) {
+  const { request } = event;
+  const fresh = fetch(request);
+  // 残すのは、正しく届いたものだけ。遅れて届いたものも、次のために残す
+  const kept = fresh.then((response) => (response.ok ? response.clone() : null));
+  event.waitUntil(
+    kept
+      .then(async (response) => response && (await caches.open(CACHE)).put(request, response))
+      .catch(() => {}),
+  );
+  const answer = kept.then(() => fresh, () => null);
+  const cache = await caches.open(CACHE);
+  const hit = (await cache.match(request)) ?? (request.mode === 'navigate' ? await cache.match('./index.html') : undefined);
+  if (!hit) return (await answer) ?? Response.error();
+  const slow = new Promise((resolve) => setTimeout(() => resolve(null), SLOW_MS));
+  return (await Promise.race([answer, slow])) ?? hit;
+}
