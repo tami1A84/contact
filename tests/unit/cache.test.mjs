@@ -25,8 +25,9 @@ test('保存したものは、同じ鍵で読み直すと同じ中身になる',
     signed(OWNER.sk, { kind: 3, tags: [['p', FRIEND.pubkey]] }),
   ];
   const profiles = [signed(FRIEND.sk, { kind: 0, content: JSON.stringify({ display_name: '友人' }) })];
-  assert.equal(await writeCache(OWNER.pubkey, { own, profiles }, store), true);
-  assert.deepEqual(await readCache(OWNER.pubkey, store), { own, profiles });
+  const places = [{ url: 'wss://r.example.test/', at: 5, full: 6, authors: [FRIEND.pubkey] }];
+  assert.equal(await writeCache(OWNER.pubkey, { own, profiles, places }, store), true);
+  assert.deepEqual(await readCache(OWNER.pubkey, store), { own, profiles, places });
 });
 
 test('鍵ごとに分ける：ほかの鍵の記録は読めず、保存先も鍵ごとに分かれる', async () => {
@@ -55,7 +56,7 @@ test('壊れたもの（JSON でない・版が違う・鍵が違う・文字列
   }
   // 形だけ違う配列は、空として扱う（読めたことにはなるが、中身は何も出ない）
   store.data.set(OWNER.pubkey, JSON.stringify({ v: 1, pubkey: OWNER.pubkey, own: 'x', profiles: null }));
-  assert.deepEqual(await readCache(OWNER.pubkey, store), { own: [], profiles: [] });
+  assert.deepEqual(await readCache(OWNER.pubkey, store), { own: [], profiles: [], places: [] });
 });
 
 test('読むときに、形か id が合わないイベントは捨てる（ほかのものは使う）', async () => {

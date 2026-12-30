@@ -97,7 +97,7 @@ test('リスト・連絡先が無い新しい人は、自分の公開鍵だけ�
   assert.deepEqual(result, {
     ok: true,
     source: 'indexer',
-    events: { own: [], profiles: [] },
+    events: { own: [], profiles: [], places: [] },
     blocks: [],
     me: { pubkey: OWNER.pubkey },
     hasCard: false,
